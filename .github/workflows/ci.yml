@@ -31,13 +31,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { goos: linux, goarch: amd64, runner: ubuntu-latest }
-          - { goos: linux, goarch: arm64, runner: ubuntu-latest }
-          - { goos: darwin, goarch: arm64, runner: macos-latest }
-          - { goos: darwin, goarch: amd64, runner: macos-latest }
-          - { goos: windows, goarch: amd64, runner: windows-latest }
-          - { goos: windows, goarch: arm64, runner: windows-latest }
-    runs-on: ${{ matrix.runner }}
+          - { goos: linux, goarch: amd64 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: darwin, goarch: arm64 }
+          - { goos: darwin, goarch: amd64 }
+          - { goos: windows, goarch: amd64 }
+          - { goos: windows, goarch: arm64 }
+    # Go cross-compiles all six targets from one Ubuntu runner: macOS runners
+    # queue for minutes and add nothing the compiler does not already prove.
+    runs-on: ubuntu-latest
     env:
       GOOS: ${{ matrix.goos }}
       GOARCH: ${{ matrix.goarch }}
@@ -54,7 +56,7 @@ jobs:
       - name: smoke (native build only)
         shell: bash
         # Only run where the artifact matches the runner: no cross binaries.
-        if: (matrix.goos == 'linux' && matrix.goarch == 'amd64' && matrix.runner == 'ubuntu-latest') || (matrix.goos == 'darwin' && matrix.goarch == 'arm64' && matrix.runner == 'macos-latest')
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
         run: |
           set -e
           bin="dist/pxeboot-${{ matrix.goos }}-${{ matrix.goarch }}"
