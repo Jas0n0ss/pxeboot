@@ -1,0 +1,2307 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pxeboot — PXE Control Plane</title>
+<style>
+  :root {
+    --bb-bg: #0a0b0d;
+    --bb-surface: #111317;
+    --bb-surface-raised: #16191f;
+    --bb-border: rgba(255,255,255,.07);
+    --bb-border-strong: rgba(255,255,255,.12);
+    --bb-fg: #e8eaed;
+    --bb-fg-muted: #9aa3ad;
+    --bb-fg-subtle: #6b7480;
+    --bb-primary: #22d3ee;
+    --bb-accent: #a78bfa;
+    --bb-success: #34d399;
+    --bb-warning: #fbbf24;
+    --bb-danger: #f87171;
+    --bb-grid: rgba(255,255,255,.025);
+  }
+  [data-theme="light"] {
+    --bb-bg: #f7f8fa;
+    --bb-surface: #ffffff;
+    --bb-surface-raised: #fbfcfd;
+    --bb-border: rgba(10,11,13,.09);
+    --bb-border-strong: rgba(10,11,13,.16);
+    --bb-fg: #0f1419;
+    --bb-fg-muted: #5a6472;
+    --bb-fg-subtle: #8a929c;
+    --bb-primary: #0891b2;
+    --bb-accent: #8b5cf6;
+    --bb-success: #059669;
+    --bb-grid: rgba(10,11,13,.03);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bb-bg);
+    color: var(--bb-fg);
+    font: 14px/1.55 Geist, Inter, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none;
+    background-image:
+      linear-gradient(var(--bb-grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--bb-grid) 1px, transparent 1px);
+    background-size: 24px 24px;
+    mask-image: radial-gradient(70% 55% at 18% 0%, #000 0%, transparent 72%);
+  }
+  .shell { display: grid; grid-template-columns: 64px 1fr; height: 100%; position: relative; }
+
+  /* ---------- rail ---------- */
+  .rail {
+    border-right: 1px solid var(--bb-border);
+    display: flex; flex-direction: column; align-items: center;
+    padding: 18px 0; gap: 6px;
+    background: color-mix(in srgb, var(--bb-surface) 60%, transparent);
+    backdrop-filter: blur(18px);
+  }
+  .logo {
+    width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
+    background: linear-gradient(145deg, #22d3ee, #0891b2);
+    box-shadow: 0 0 22px rgba(34,211,238,.28);
+    color: #042027; font-weight: 800; font-size: 15px; letter-spacing: -.5px;
+    margin-bottom: 18px;
+  }
+  .nav {
+    width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center;
+    color: var(--bb-fg-subtle); cursor: pointer; border: 0; background: transparent;
+    transition: color .12s, background .12s;
+  }
+  .nav:hover { color: var(--bb-fg); background: rgba(255,255,255,.05); }
+  .nav.active { color: var(--bb-primary); background: rgba(34,211,238,.10); box-shadow: inset 2px 0 0 var(--bb-primary); }
+  .nav svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.6; }
+  .rail .spacer { flex: 1; }
+
+  /* ---------- main ---------- */
+  main { overflow-y: auto; padding: 26px 28px 40px; }
+  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+  h1 { font-size: 26px; line-height: 1.2; letter-spacing: -.02em; font-weight: 650; }
+  .sub { color: var(--bb-fg-muted); font-size: 13px; margin-top: 5px; }
+  .actions { display: flex; gap: 8px; align-items: center; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px;
+    border: 1px solid var(--bb-border); border-radius: 999px;
+    background: var(--bb-surface-raised); font-size: 12px; color: var(--bb-fg-muted);
+  }
+  .dot { width: 6px; height: 6px; border-radius: 99px; background: var(--bb-success); }
+  .dot.ok { background: var(--bb-success); }
+  .dot.warn { background: var(--bb-warning); }
+  .dot.bad { background: var(--bb-danger); }
+  .dot.unknown { background: rgba(154,163,173,.45); }
+  .iconbtn {
+    width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+    border: 1px solid var(--bb-border); background: var(--bb-surface-raised);
+    color: var(--bb-fg-muted); cursor: pointer;
+  }
+  .iconbtn:hover { color: var(--bb-fg); border-color: var(--bb-border-strong); }
+
+  /* ---------- metrics ---------- */
+  .metrics { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; margin-bottom: 12px; }
+  .card {
+    background: color-mix(in srgb, var(--bb-surface) 72%, transparent);
+    border: 1px solid var(--bb-border); border-radius: 16px; padding: 16px 18px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.04), 0 8px 24px rgba(0,0,0,.35);
+    backdrop-filter: blur(20px);
+  }
+  .card .k { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--bb-fg-subtle); }
+  .card .v { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums;
+    font-size: 26px; font-weight: 600; margin-top: 8px; letter-spacing: -.02em; }
+  .card .v small { font-size: 12px; font-weight: 400; color: var(--bb-fg-muted); margin-left: 6px; letter-spacing: 0; }
+  .card .v.primary { color: var(--bb-primary); }
+  .card .foot { margin-top: 6px; font-size: 11px; color: var(--bb-fg-subtle); }
+
+  /* ---------- image sources ---------- */
+  .chains { display: flex; flex-direction: column; gap: 7px; padding: 0 14px 12px; }
+  .chain-row { display: flex; align-items: center; gap: 12px; }
+  .chain-lbl { width: 62px; flex: 0 0 62px; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--bb-fg-subtle); }
+  .chain { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--bb-fg-muted);
+    font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; }
+  .chain .arrow { color: var(--bb-fg-subtle); }
+  .chain .first { color: var(--bb-primary); }
+  .sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; padding: 4px 14px 14px; }
+  .src { border: 1px solid var(--bb-border); border-radius: 12px; padding: 12px 13px;
+    background: var(--bb-surface-raised); }
+  .src.preferred { border-color: color-mix(in srgb, var(--bb-primary) 42%, transparent);
+    box-shadow: inset 0 0 0 1px rgba(34,211,238,.10); }
+  .src .row1 { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .src .name { font-weight: 600; font-size: 13px; }
+  .cap { font-size: 10px; letter-spacing: .05em; text-transform: uppercase; padding: 2px 7px;
+    border-radius: 999px; border: 1px solid var(--bb-border-strong); color: var(--bb-fg-muted); }
+  .cap.direct { color: var(--bb-success); border-color: rgba(52,211,153,.35); }
+  .cap.manual { color: var(--bb-warning); border-color: rgba(251,191,36,.35); }
+  .cap.assemble { color: var(--bb-accent); border-color: rgba(167,139,250,.35); }
+  .cap.metadata { color: var(--bb-fg-subtle); border-color: var(--bb-border-strong); }
+  .src .detail { font-size: 12px; color: var(--bb-fg-muted); margin-top: 7px; line-height: 1.45; }
+  .src .note { font-size: 11px; color: var(--bb-fg-subtle); margin-top: 6px; }
+  .src .picks { display: flex; gap: 6px; margin-top: 10px; }
+  .pick { height: 24px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--bb-border);
+    background: transparent; color: var(--bb-fg-muted); font-size: 11px; cursor: pointer; }
+  .pick:hover { color: var(--bb-fg); border-color: var(--bb-border-strong); }
+  .pick.on { color: var(--bb-primary); border-color: rgba(34,211,238,.4); background: rgba(34,211,238,.08); }
+  .pick:disabled { opacity: .45; cursor: default; }
+
+  /* ---------- panels ---------- */
+  .grid2 { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(280px, 1fr); gap: 12px; margin-bottom: 12px; }
+  .panel { border-radius: 16px; overflow: hidden; }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px 0; }
+  .panel-title { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+  .panel-sub { font-size: 12px; color: var(--bb-fg-subtle); }
+  .table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+  th {
+    height: 34px; text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em;
+    color: var(--bb-fg-subtle); font-weight: 500; border-bottom: 1px solid var(--bb-border); padding: 0 18px;
+  }
+  td { height: 48px; font-size: 12.5px; padding: 0 18px; border-bottom: 1px solid rgba(255,255,255,.05); }
+  tr:last-child td { border-bottom: 0; }
+  .mono { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--bb-fg-muted); }
+  .stage { display: inline-flex; align-items: center; gap: 7px; }
+  .bar { width: 74px; height: 4px; border-radius: 4px; background: rgba(255,255,255,.08); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--bb-primary); border-radius: 4px; transition: width .18s cubic-bezier(.2,.8,.2,1); }
+  .empty { padding: 30px 18px; color: var(--bb-fg-subtle); font-size: 12.5px; text-align: center; }
+
+  .health { padding-bottom: 8px; }
+  .mini {
+    font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 8px;
+    border: 1px solid var(--bb-border-strong); background: transparent;
+    color: var(--bb-fg-muted); cursor: pointer; transition: .15s ease;
+  }
+  .mini:hover { border-color: var(--bb-primary); color: var(--bb-primary); }
+  .mini:disabled { opacity: .55; cursor: progress; }
+  .svc { display: flex; align-items: center; justify-content: space-between; padding: 11px 18px; border-top: 1px solid rgba(255,255,255,.05); }
+  .svc-name { display: flex; align-items: center; gap: 9px; font-size: 13px; }
+  .svc-meta { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 11.5px; color: var(--bb-fg-subtle); }
+  .events { margin-top: 4px; }
+  .ev { display: flex; gap: 10px; padding: 7px 18px; font-size: 12px; color: var(--bb-fg-muted); border-top: 1px solid rgba(255,255,255,.04); }
+  .ev time { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 11px; color: var(--bb-fg-subtle); flex-shrink: 0; }
+  .ev span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ---------- library ---------- */
+  .lib { margin-bottom: 12px; }
+  .cards { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; padding: 14px 18px 18px; }
+  .entry {
+    border: 1px solid var(--bb-border); border-radius: 14px; padding: 14px;
+    background: rgba(255,255,255,.02); transition: border-color .15s, transform .15s, box-shadow .15s;
+  }
+  .entry:hover { border-color: var(--bb-border-strong); transform: translateY(-1px); }
+  .entry.on { border-color: rgba(34,211,238,.28); box-shadow: 0 0 24px rgba(34,211,238,.10); }
+  .entry-top { display: flex; align-items: center; justify-content: space-between; }
+  .badge {
+    height: 20px; padding: 0 7px; border-radius: 6px; font-size: 10px; letter-spacing: .05em;
+    text-transform: uppercase; display: inline-flex; align-items: center; gap: 5px;
+    background: rgba(255,255,255,.05); color: var(--bb-fg-muted);
+  }
+  .badge.live { background: rgba(52,211,153,.10); color: var(--bb-success); }
+  .badge.off { background: rgba(248,113,113,.08); color: var(--bb-danger); }
+  .entry h3 { font-size: 14.5px; font-weight: 600; margin-top: 10px; letter-spacing: -.01em; }
+  .entry p { font-size: 11.5px; color: var(--bb-fg-subtle); margin-top: 3px; line-height: 1.45;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .entry-foot { display: flex; gap: 6px; margin-top: 11px; flex-wrap: wrap; }
+
+  @media (max-width: 1100px) {
+    .metrics { grid-template-columns: repeat(2, 1fr); }
+    .grid2 { grid-template-columns: 1fr; }
+    .cards { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (max-width: 720px) {
+    .shell { grid-template-columns: 1fr; }
+    .rail { display: none; }
+    .cards { grid-template-columns: 1fr; }
+    main { padding: 18px; }
+  }
+  /* ---------- rail v2: grouped, labelled, no floating tooltips ---------- */
+  .shell { grid-template-columns: 224px 1fr; }
+  .rail { align-items: stretch; padding: 16px 12px 14px; gap: 0; }
+  .rail-head { display: flex; align-items: center; gap: 10px; padding: 2px 4px 20px 2px; }
+  .rail-head .logo { margin: 0; flex: 0 0 34px; }
+  .brand { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+  .brand b { font-size: 13.5px; font-weight: 650; letter-spacing: -.01em; }
+  .brand span { font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--bb-fg-subtle); margin-top: 3px; }
+  .rail-group { display: flex; flex-direction: column; gap: 2px; margin-bottom: 18px; }
+  .rail-label { font-size: 9.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--bb-fg-subtle); padding: 0 10px 7px; }
+  .nav { width: 100%; height: 37px; padding: 0 10px; border-radius: 9px; display: flex; align-items: center; gap: 10px; justify-content: flex-start; }
+  .nav span { font-size: 12.5px; color: var(--bb-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nav svg { width: 17px; height: 17px; flex: 0 0 17px; }
+  .nav.active { box-shadow: inset 2px 0 0 var(--bb-primary); background: rgba(34,211,238,.09); }
+  .nav.active span, .nav:hover span { color: var(--bb-fg); }
+  .nav.active svg { color: var(--bb-primary); }
+  .rail-foot { display: flex; align-items: center; gap: 8px; padding: 12px 8px 0; border-top: 1px solid var(--bb-border); font-size: 11px; color: var(--bb-fg-subtle); }
+  .rail-foot .iconbtn { margin-left: auto; width: 26px; height: 26px; }
+
+  @media (max-width: 1000px) {
+    .shell { grid-template-columns: 72px 1fr; }
+    .rail { padding: 14px 8px; align-items: center; }
+    .brand, .rail-label { display: none; }
+    .nav { justify-content: center; padding: 0; width: 42px; }
+    .nav span { display: none; }
+    .rail-head { justify-content: center; padding-bottom: 16px; }
+    .rail-foot { flex-direction: column; gap: 8px; }
+    .rail-foot .iconbtn { margin: 0; }
+    #rail-note { display: none; }
+  }
+
+  /* ---------- windows media sheet ---------- */
+  .modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; background: rgba(5,7,9,.72); backdrop-filter: blur(6px); }
+  .modal[hidden] { display: none; }
+  .sheet { width: min(620px, 100%); max-height: 88vh; overflow-y: auto; background: var(--bb-surface);
+    border: 1px solid var(--bb-border-strong); border-radius: 18px; box-shadow: 0 32px 90px rgba(0,0,0,.6); }
+  .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px 10px; }
+  .sheet-head h3 { font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+  .sheet-head p { font-size: 12px; color: var(--bb-fg-muted); margin-top: 4px; }
+  .checks { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; padding: 6px 20px 14px; }
+  .check { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px;
+    border: 1px solid var(--bb-border); border-radius: 9px; background: rgba(255,255,255,.02); font-size: 11.5px; }
+  .check .n { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; color: var(--bb-fg-subtle); }
+  .check.ok { border-color: rgba(52,211,153,.28); }
+  .check.miss { border-color: rgba(248,113,113,.3); }
+  .tabs { display: flex; gap: 4px; padding: 0 20px; border-bottom: 1px solid var(--bb-border); }
+  .tab { border: 0; background: transparent; font: inherit; font-size: 12.5px; color: var(--bb-fg-muted);
+    padding: 9px 6px; margin-bottom: -1px; cursor: pointer; border-bottom: 2px solid transparent; }
+  .tab:hover { color: var(--bb-fg); }
+  .tab.on { color: var(--bb-primary); border-bottom-color: var(--bb-primary); }
+  .pane { padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 11px; }
+  .pane[hidden] { display: none; }
+  .btn { height: 34px; padding: 0 14px; border-radius: 9px; border: 1px solid var(--bb-border-strong);
+    background: transparent; color: var(--bb-fg); font: inherit; font-size: 12.5px; cursor: pointer; align-self: flex-start; }
+  .btn:hover { border-color: var(--bb-primary); color: var(--bb-primary); }
+  .btn.primary { background: rgba(34,211,238,.12); border-color: rgba(34,211,238,.45); color: var(--bb-primary); }
+  .btn:disabled { opacity: .5; cursor: progress; }
+  .hint { font-size: 11.5px; color: var(--bb-fg-subtle); line-height: 1.55; }
+  .prog { height: 4px; border-radius: 4px; background: rgba(255,255,255,.08); overflow: hidden; }
+  .prog[hidden] { display: none; }
+  .prog i { display: block; height: 100%; width: 0; background: var(--bb-primary); transition: width .2s ease; }
+  .srcopt { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 12px;
+    border: 1px solid var(--bb-border); border-radius: 11px; background: rgba(255,255,255,.02); }
+  .srcopt .so-l { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .srcopt .so-n { font-size: 12.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .srcopt .so-d { font-size: 11px; color: var(--bb-fg-subtle); }
+  .media { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; }
+  .media.miss { color: var(--bb-warning); }
+  .media.ok { color: var(--bb-success); }
+  /* ---------- operations ---------- */
+  .svc { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 2px 18px 16px; }
+  .svc-state { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 220px; }
+  .svc-state .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bb-success); box-shadow: 0 0 0 3px rgba(52,211,153,.12); }
+  .svc-state b { font-size: 12.5px; font-weight: 620; }
+  .svc-state span { font-size: 11.5px; color: var(--bb-fg-subtle); }
+  .svc-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn-ctl { font: inherit; font-size: 11.5px; font-weight: 600; padding: 7px 13px; border-radius: 9px; cursor: pointer;
+    border: 1px solid var(--bb-border-strong); background: rgba(255,255,255,.03); color: var(--bb-fg); }
+  .btn-ctl:hover { border-color: var(--bb-primary); color: var(--bb-primary); }
+  .btn-ctl:disabled { opacity: .45; cursor: default; border-color: var(--bb-border-strong); color: var(--bb-fg-muted); }
+  .btn-ctl.danger { border-color: rgba(248,113,113,.32); color: #fca5a5; }
+  .btn-ctl.danger:hover { border-color: #f87171; color: #fff; background: rgba(248,113,113,.16); }
+  .btn-ctl.armed { background: rgba(248,113,113,.2); border-color: #f87171; color: #fff; }
+  .svc-note { width: 100%; font-size: 11px; line-height: 1.55; color: var(--bb-fg-subtle); }
+  .svc-note.warn { color: var(--bb-warning); }
+
+  .blanket { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center;
+    background: rgba(6,7,9,.86); -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); }
+  .blanket[hidden] { display: none; }
+  .bk-card { width: min(420px, 90vw); padding: 24px 26px; border-radius: 14px; border: 1px solid var(--bb-border-strong);
+    background: rgba(14,16,20,.96); text-align: left; }
+  .bk-card .bk-ring { width: 26px; height: 26px; border-radius: 50%; border: 2px solid rgba(34,211,238,.25);
+    border-top-color: var(--bb-primary); animation: bkspin 900ms linear infinite; margin-bottom: 14px; }
+  @keyframes bkspin { to { transform: rotate(360deg); } }
+  .bk-card b { font-size: 13.5px; display: block; }
+  .bk-card p { font-size: 11.5px; line-height: 1.6; color: var(--bb-fg-muted); margin-top: 7px; }
+  .bk-card .bk-offs { display: inline-block; margin-top: 12px; }
+
+  .cmdline { position: relative; width: 100%; margin-top: 9px; padding: 7px 62px 7px 10px;
+    border-radius: 8px; border: 1px solid var(--bb-border); background: rgba(0,0,0,.32);
+    font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 11px; line-height: 1.55;
+    color: var(--bb-fg-muted); white-space: pre; word-break: normal; overflow-x: auto; }
+  .cmdline { display: flex; align-items: center; gap: 8px; padding-right: 10px; }
+  .cmdline > span { flex: 1 1 auto; min-width: 0; overflow-x: auto; }
+  .cmdline .cp { position: static; flex: 0 0 auto; font-family: Inter, system-ui, sans-serif; font-size: 10px;
+    padding: 3px 8px; border-radius: 6px; border: 1px solid var(--bb-border-strong);
+    background: rgba(10,11,13,.6); color: var(--bb-fg-muted); cursor: pointer; }
+  .cmdline .cp:hover { border-color: var(--bb-primary); color: var(--bb-primary); }
+
+  .steps { display: flex; flex-direction: column; gap: 13px; padding: 8px 18px 16px; }
+  .step { display: flex; gap: 12px; }
+  .step-n { flex: 0 0 24px; width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center;
+    font-size: 12px; font-weight: 650; background: rgba(34,211,238,.10); color: var(--bb-primary); }
+  .step b { font-size: 12.5px; }
+  .step p { font-size: 11.5px; line-height: 1.6; color: var(--bb-fg-muted); margin-top: 3px; }
+
+  .kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 9px; padding: 4px 18px 18px; }
+  .kv-item { border: 1px solid var(--bb-border); border-radius: 10px; padding: 9px 11px; background: rgba(255,255,255,.02); }
+  .kv-k { font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--bb-fg-subtle); }
+  .kv-v { font-size: 12px; margin-top: 3px; font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; color: var(--bb-fg); }
+
+  .deploy { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 11px; padding: 4px 18px 18px; }
+  .dep { border: 1px solid var(--bb-border); border-radius: 12px; padding: 12px 13px; background: rgba(255,255,255,.02); }
+  .dep.here { border-color: rgba(34,211,238,.3); background: rgba(34,211,238,.05); }
+  .dep .d-h { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 620; }
+  .dep .d-tag { font-size: 9px; letter-spacing: .1em; text-transform: uppercase; color: var(--bb-primary); }
+  .dep .d-p { font-size: 11px; line-height: 1.55; color: var(--bb-fg-subtle); margin-top: 4px; }
+
+  /* ---------- ops: filters, queue, audit ---------- */
+  .phead-acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .filter { font: inherit; font-size: 11.5px; padding: 6px 10px; border-radius: 8px;
+    border: 1px solid var(--bb-border-strong); background: rgba(0,0,0,.25); color: var(--bb-fg); width: 210px; }
+  .filter:focus { outline: none; border-color: var(--bb-primary); }
+  .filter::placeholder { color: var(--bb-fg-subtle); }
+  .maint-row { display: flex; align-items: center; gap: 12px; padding: 13px 18px; border-bottom: 1px solid rgba(255,255,255,.06); }
+  .maint-row .m-txt { flex: 1; min-width: 200px; }
+  .maint-row b { font-size: 12.5px; }
+  .maint-row p { font-size: 11px; line-height: 1.55; color: var(--bb-fg-subtle); margin-top: 3px; }
+  .switch { position: relative; width: 38px; height: 21px; border-radius: 999px; border: 1px solid var(--bb-border-strong);
+    background: rgba(255,255,255,.05); cursor: pointer; flex: 0 0 auto; transition: background .16s, border-color .16s; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%;
+    background: var(--bb-fg-muted); transition: transform .16s, background .16s; }
+  .switch.on { background: rgba(251,191,36,.2); border-color: rgba(251,191,36,.55); }
+  .switch.on::after { transform: translateX(17px); background: var(--bb-warning); }
+  .qrow { display: grid; grid-template-columns: minmax(130px,1fr) minmax(120px,1fr) 84px 60px; gap: 10px;
+    align-items: center; padding: 9px 18px; border-top: 1px solid rgba(255,255,255,.05); font-size: 12px; }
+  .qrow .q-mac, .qrow .q-slug { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 11.5px; }
+  .qrow .q-when { font-size: 11px; color: var(--bb-fg-subtle); }
+  .auditrow { display: grid; grid-template-columns: 78px 132px minmax(0,1fr) 100px; gap: 10px; align-items: center;
+    padding: 8px 18px; border-top: 1px solid rgba(255,255,255,.05); font-size: 11.5px; }
+  .auditrow time { color: var(--bb-fg-subtle); font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 10.5px; }
+  .auditrow .a-act { font-weight: 600; }
+  .auditrow .a-tgt { color: var(--bb-fg-muted); font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 11px; }
+  .auditrow .a-rem { color: var(--bb-fg-subtle); text-align: right; font-size: 10.5px; }
+  .pad0 { padding: 0; }
+
+  /* ---------- views + hierarchy ---------- */
+  .view[hidden] { display: none; }
+
+
+  .crumb[hidden] { display: none; }
+  .crumb { display: flex; align-items: center; gap: 7px; padding: 12px 18px 0; font-size: 12px; color: var(--bb-fg-subtle); flex-wrap: wrap; }
+  .crumb button { border: 0; background: transparent; padding: 0; font: inherit; font-size: 12px; color: var(--bb-fg-muted); cursor: pointer; }
+  .crumb button:hover { color: var(--bb-primary); }
+  .crumb .cur { color: var(--bb-fg); cursor: default; }
+  .crumb .cur:hover { color: var(--bb-fg); }
+  .crumb .sep { opacity: .45; }
+
+  .catgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; padding: 14px 18px 18px; }
+  .cat {
+    text-align: left; font: inherit; color: var(--bb-fg); cursor: pointer;
+    border: 1px solid var(--bb-border); border-radius: 14px; padding: 14px 16px;
+    background: rgba(255,255,255,.02); transition: border-color .15s, transform .15s;
+  }
+  .cat:hover { border-color: rgba(34,211,238,.35); transform: translateY(-1px); }
+  .cat .cat-k { font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase; color: var(--bb-fg-subtle); }
+  .cat .cat-v { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 23px; font-weight: 600; margin-top: 7px; letter-spacing: -.02em; }
+  .cat .cat-f { font-size: 11.5px; color: var(--bb-fg-muted); margin-top: 4px; }
+
+  .famlist { padding: 6px 0 12px; }
+  .fam {
+    display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 11px 18px; border: 0; border-top: 1px solid rgba(255,255,255,.05);
+    background: transparent; color: var(--bb-fg); font: inherit; text-align: left; cursor: pointer;
+  }
+  .fam:hover { background: rgba(255,255,255,.03); }
+  .fam-name { font-size: 13px; font-weight: 600; }
+  .fam-meta { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 11.5px; color: var(--bb-fg-subtle); }
+
+  .srcrow {
+    display: grid; grid-template-columns: minmax(150px,1.1fr) 84px minmax(200px,2.2fr) auto;
+    gap: 12px; align-items: center; padding: 12px 18px;
+    border-top: 1px solid rgba(255,255,255,.05); cursor: pointer;
+  }
+  .srcrow:hover { background: rgba(255,255,255,.03); }
+  .srcrow.sel { background: rgba(34,211,238,.06); box-shadow: inset 2px 0 0 var(--bb-primary); }
+  .srcrow .sname { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+  .srcrow .sdetail { font-size: 12px; line-height: 1.45; color: var(--bb-fg-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .srcrow .spicks { display: flex; gap: 6px; justify-content: flex-end; }
+
+  @media (max-width: 900px) { .srcrow { grid-template-columns: 1fr auto; row-gap: 6px; } .srcrow .sdetail { grid-column: 1 / -1; white-space: normal; } }
+
+  .cand-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 18px 8px; }
+  .chip {
+    height: 26px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--bb-border);
+    background: transparent; color: var(--bb-fg-muted); font: inherit; font-size: 11.5px;
+    display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+  }
+  .chip:hover { border-color: var(--bb-border-strong); color: var(--bb-fg); }
+  .chip.on { color: var(--bb-primary); border-color: rgba(34,211,238,.4); background: rgba(34,211,238,.08); }
+  .chip b { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-weight: 500; opacity: .8; }
+  .chip.ghost { border-style: dashed; }
+
+  .candlist { max-height: 48vh; overflow-y: auto; border-top: 1px solid var(--bb-border); margin-top: 4px; }
+  .cand {
+    display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 10px; align-items: center;
+    padding: 9px 18px; border-bottom: 1px solid rgba(255,255,255,.04); font-size: 12.3px;
+  }
+  .cand:hover { background: rgba(255,255,255,.03); }
+  .cand .cn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cand .cn i { font-style: normal; font-size: 11px; color: var(--bb-fg-subtle); margin-left: 8px; }
+  .cand .tag { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 10.5px; color: var(--bb-fg-subtle);
+    border: 1px solid var(--bb-border); border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
+  .cand .act {
+    border: 1px solid var(--bb-border-strong); border-radius: 7px; padding: 2px 8px; font: inherit; font-size: 11px;
+    color: var(--bb-fg-muted); text-decoration: none; background: transparent; cursor: pointer; white-space: nowrap;
+  }
+  .cand .act:hover { color: var(--bb-primary); border-color: rgba(34,211,238,.45); }
+  .cand .none { font-size: 11px; color: var(--bb-fg-subtle); }
+  .langswitch { display: inline-flex; align-items: center; border: 1px solid var(--bb-border);
+    border-radius: 8px; overflow: hidden; background: var(--bb-surface); margin-right: 2px; }
+  .langswitch button { border: 0; background: transparent; color: var(--bb-fg-muted); cursor: pointer;
+    font: inherit; font-size: 11px; font-weight: 600; letter-spacing: .02em; padding: 6px 9px; }
+  .langswitch button.on { background: var(--bb-accent); color: #06121a; }
+  .langswitch button + button { border-left: 1px solid var(--bb-border); }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="rail">
+    <div class="rail-head">
+      <div class="logo">B</div>
+      <div class="brand"><b>Pxeboot</b><span id="rail-meta">control plane</span></div>
+    </div>
+
+    <div class="rail-group">
+      <div class="rail-label">Monitor</div>
+      <button class="nav active" data-view="dashboard" title="Dashboard">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+        <span>Dashboard</span>
+      </button>
+      <button class="nav" data-view="sessions" title="Sessions">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M5.5 5.5a9 9 0 0 0 0 13M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+        <span>Sessions</span>
+      </button>
+    </div>
+
+    <div class="rail-group">
+      <div class="rail-label">Content</div>
+      <button class="nav" data-view="library" title="Boot library">
+        <svg viewBox="0 0 24 24"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H19v16H6.5A2.5 2.5 0 0 1 4 17.5z"/><path d="M8 4v16"/></svg>
+        <span>Boot library</span>
+      </button>
+      <button class="nav" data-view="images" title="Image sources">
+        <svg viewBox="0 0 24 24"><path d="M12 3v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M4 19h16"/></svg>
+        <span>Image sources</span>
+      </button>
+    </div>
+
+    <div class="rail-group">
+      <div class="rail-label">System</div>
+      <button class="nav" data-view="setup" title="Service control and setup">
+        <svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+        <span>Operations</span>
+      </button>
+    </div>
+
+    <div class="spacer"></div>
+
+    <div class="rail-foot">
+      <span class="dot" id="rail-dot"></span>
+      <span id="rail-note">online</span>
+      <button class="iconbtn" id="theme" title="Toggle theme" aria-label="Toggle theme">
+        <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" fill="none" stroke-width="1.6"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/></svg>
+      </button>
+    </div>
+  </aside>
+
+  <main>
+    <header>
+      <div>
+        <h1 id="view-title">Dashboard</h1>
+        <p class="sub" id="view-sub">Pxeboot control plane · <span id="endpoint" class="mono">—</span></p>
+      </div>
+      <div class="actions">
+        <div class="langswitch" id="langswitch" role="group" aria-label="Language">
+          <button data-lang="en" class="on">EN</button><button data-lang="zh">中文</button>
+        </div>
+        <span class="pill"><span class="dot" id="svc-dot"></span><span id="svc-text">services online</span></span>
+        <span class="pill"><span class="mono" id="uptime">0s</span></span>
+      </div>
+    </header>
+
+    <div class="view" id="view-dashboard">
+      <section class="metrics">
+        <div class="card">
+          <div class="k">Active sessions</div>
+          <div class="v primary" id="m-active">0</div>
+          <div class="foot">clients booting right now</div>
+        </div>
+        <div class="card">
+          <div class="k">Boot entries</div>
+          <div class="v" id="m-entries">0</div>
+          <div class="foot" id="m-entries-foot">enabled / total</div>
+        </div>
+        <div class="card">
+          <div class="k">DHCP mode</div>
+          <div class="v" id="m-dhcp" style="font-size:20px">proxy</div>
+          <div class="foot" id="m-dhcp-foot">port 67 · no leases</div>
+        </div>
+        <div class="card">
+          <div class="k">TFTP / HTTP</div>
+          <div class="v" id="m-ports" style="font-size:20px">69 / 8080</div>
+          <div class="foot">stage-1 only over TFTP</div>
+        </div>
+      </section>
+
+      <section class="grid2">
+        <div class="panel card" style="padding:0">
+          <div class="panel-head">
+            <div class="panel-title">Client sessions</div>
+            <div class="panel-sub">live via SSE</div>
+          </div>
+          <table class="table">
+            <thead><tr><th>MAC</th><th>Firmware</th><th>Entry</th><th>Stage</th><th>Progress</th></tr></thead>
+            <tbody id="sessions"><tr><td colspan="5"><div class="empty">Waiting for the first PXE client…</div></td></tr></tbody>
+          </table>
+        </div>
+
+        <div class="panel card" style="padding:0">
+          <div class="panel-head">
+            <div class="panel-title">Services</div>
+            <div class="panel-sub">health</div>
+          </div>
+          <div class="health">
+            <div class="svc"><span class="svc-name"><span class="dot" id="h-dhcp"></span>DHCP / ProxyDHCP</span><span class="svc-meta" id="h-dhcp-port">:67</span></div>
+            <div class="svc"><span class="svc-name"><span class="dot"></span>TFTP</span><span class="svc-meta" id="h-tftp-port">:69</span></div>
+            <div class="svc"><span class="svc-name"><span class="dot"></span>HTTP + Menu</span><span class="svc-meta" id="h-http-port">:8080</span></div>
+            <div class="svc"><span class="svc-name"><span class="dot"></span>Bootloaders</span><span class="svc-meta" id="h-files">0 files</span></div>
+            <div class="svc"><span class="svc-name"><span class="dot" id="h-catalog"></span>Catalog</span><span class="svc-meta" id="h-catalog-meta">—</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel card pad0" style="margin-top:12px">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title">Last 24 hours</div>
+            <div class="panel-sub" id="day-sub">counting what the server actually served</div>
+          </div>
+        </div>
+        <div class="kv" id="day-kv" style="padding:14px 18px"></div>
+      </section>
+
+      <section class="panel card" style="padding:0">
+        <div class="panel-head">
+          <div class="panel-title">Recent events</div>
+          <div class="panel-sub">streamed from the boot server</div>
+        </div>
+        <div class="events" id="events">
+          <div class="empty" style="padding:18px">No events yet.</div>
+        </div>
+      </section>
+    </div>
+
+    <div class="view" id="view-library" hidden>
+      <section class="panel card">
+        <div class="panel-head">
+          <div class="panel-sub" id="lib-count">—</div>
+          <div class="phead-acts">
+            <input class="filter" id="lib-filter" placeholder="search name / slug / family" autocomplete="off">
+            <button class="mini" id="lib-refresh" title="Re-probe upstream mirrors">refresh catalog</button>
+          </div>
+        </div>
+        <div class="crumb" id="lib-crumb"></div>
+        <div id="lib-body"></div>
+      </section>
+    </div>
+
+    <div class="view" id="view-images" hidden>
+      <section class="panel card" style="padding:0;margin-bottom:12px">
+        <div class="panel-head">
+          <div class="panel-sub" id="src-sub">pick a source to browse its images</div>
+          <button class="mini" id="src-refresh" title="Re-probe every source">probe sources</button>
+        </div>
+        <div class="chains">
+          <div class="chain-row"><span class="chain-lbl">linux</span><span class="chain" id="chain-linux"><span class="arrow">…</span></span></div>
+          <div class="chain-row"><span class="chain-lbl">windows</span><span class="chain" id="chain-windows"><span class="arrow">…</span></span></div>
+        </div>
+        <div id="sources"></div>
+      </section>
+
+      <section class="panel card" id="cand-panel" hidden>
+        <div class="cand-head">
+          <div>
+            <div class="panel-title" id="cand-title">—</div>
+            <div class="panel-sub" id="cand-sub"></div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span class="spicks" id="cand-picks"></span>
+            <button class="mini" id="cand-back">← all sources</button>
+          </div>
+        </div>
+        <div class="chips" id="cand-os"></div>
+        <div class="chips" id="cand-sub2"></div>
+        <div class="candlist" id="cand-list"><div class="empty">Pick a platform above.</div></div>
+      </section>
+    </div>
+
+    <div class="view" id="view-sessions" hidden>
+      <section class="panel card" style="padding:0;margin-bottom:12px">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title">All sessions</div>
+            <div class="panel-sub" id="sess-count">live via SSE</div>
+          </div>
+          <div class="phead-acts">
+            <input class="filter" id="sess-filter" placeholder="filter mac / ip / entry" autocomplete="off">
+            <button class="mini" id="sess-csv">export csv</button>
+          </div>
+        </div>
+        <table class="table">
+          <thead><tr><th>MAC</th><th>IP</th><th>Firmware</th><th>Arch</th><th>Entry</th><th>Stage</th><th>Progress</th><th>Actions</th></tr></thead>
+          <tbody id="sessions-full"><tr><td colspan="8"><div class="empty">Waiting for the first PXE client…</div></td></tr></tbody>
+        </table>
+      </section>
+      <section class="panel card" style="padding:0">
+        <div class="panel-head">
+          <div class="panel-title">Event log</div>
+          <div class="panel-sub">newest first · last 40</div>
+        </div>
+        <div class="events" id="events-full">
+          <div class="empty" style="padding:18px">No events yet.</div>
+        </div>
+      </section>
+    </div>
+    <div class="view" id="view-setup" hidden>
+      <section class="panel card" style="padding:0">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title">Service control</div>
+            <div class="panel-sub" id="svc-sub">this process, right now</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span class="pill"><span class="dot" id="svc-pill-dot"></span><span id="svc-pill-text">running</span></span>
+          </div>
+        </div>
+        <div class="svc">
+          <div class="svc-state">
+            <span class="dot"></span>
+            <div><b id="svc-line">pxeboot</b><span id="svc-meta">—</span></div>
+          </div>
+          <div class="svc-btns">
+            <button class="btn-ctl" id="svc-restart">Restart</button>
+            <button class="btn-ctl danger" id="svc-stop">Stop</button>
+          </div>
+          <div class="svc-note" id="svc-note"></div>
+        </div>
+      </section>
+
+      <section class="panel card" style="padding:0">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title">Boot a machine, end to end</div>
+            <div class="panel-sub">three steps, no config editing</div>
+          </div>
+        </div>
+        <div class="steps">
+          <div class="step">
+            <span class="step-n">1</span>
+            <div><b>Put the target on the same switch</b><p>Wired, same broadcast domain as this server. Wi-Fi usually drops PXE broadcasts; use a cable.</p></div>
+          </div>
+          <div class="step">
+            <span class="step-n">2</span>
+            <div><b>Press F12 at power-on</b><p>Or Esc / F9 / F2 depending on the vendor. Choose the network card (often "IBA GE Slot" or "UEFI: IPv4").</p></div>
+          </div>
+          <div class="step">
+            <span class="step-n">3</span>
+            <div><b>Pick an entry in the iPXE menu</b><p>Linux boots straight from the mirror. Windows needs install media first — the entry cards mark the ones that are still missing it.</p></div>
+          </div>
+        </div>
+        <div class="kv" id="setup-endpoints"></div>
+      </section>
+
+      <section class="panel card" style="padding:0">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title">Install on this platform</div>
+            <div class="panel-sub">same binary everywhere; Docker is a distribution choice, not a requirement</div>
+          </div>
+        </div>
+        <div class="deploy" id="setup-deploy"></div>
+      </section>
+
+      <section class="panel card pad0">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title">Maintenance &amp; queued boots</div>
+            <div class="panel-sub">stop handing out entries without stopping the process</div>
+          </div>
+        </div>
+        <div class="maint-row">
+          <div class="m-txt">
+            <b id="maint-label">Maintenance mode is off</b>
+            <p>While on, every PXE client is told to fall back to its next boot device. Transfers already in flight keep running.</p>
+          </div>
+          <button class="switch" id="maint-switch" role="switch" aria-checked="false" aria-label="Toggle maintenance mode"></button>
+        </div>
+        <div class="panel-head" style="border-top:0">
+          <div>
+            <div class="panel-title" style="font-size:12px">Queued one-shot boots</div>
+            <div class="panel-sub">the next boot goes to this entry, then the pin disappears</div>
+          </div>
+          <button class="mini" id="queue-refresh">reload</button>
+        </div>
+        <div id="queue-body"><div class="empty" style="padding:14px 18px">nothing queued</div></div>
+      </section>
+
+      <section class="panel card pad0">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title">Audit trail</div>
+            <div class="panel-sub">who restarted, pinned or uploaded what · last 40</div>
+          </div>
+        </div>
+        <div id="audit-body"><div class="empty" style="padding:14px 18px">no console actions yet</div></div>
+      </section>
+
+      <section class="panel card pad0">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title">Install progress from the client</div>
+            <div class="panel-sub">WinPE (or any installer) can report back; the session row shows it</div>
+          </div>
+        </div>
+        <div style="padding:2px 18px 16px">
+          <div class="hint" style="margin-bottom:8px">Drop this into a WinPE <span class="mono">SetupComplete.cmd</span> or a provisioning script. No credentials needed; the body is three fields.</div>
+          <div class="cmdline"><span id="progress-cmd"></span><button class="cp" id="progress-copy">copy</button></div>
+        </div>
+      </section>
+    </div>
+
+  </main>
+
+    <div class="modal" id="win-modal" hidden>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="win-title">
+        <div class="sheet-head">
+          <div>
+            <h3 id="win-title">Windows media</h3>
+            <p id="win-sub">checking local media…</p>
+          </div>
+          <button class="iconbtn" id="win-close" title="Close" aria-label="Close">×</button>
+        </div>
+        <div class="checks" id="win-checks"></div>
+        <div class="tabs">
+          <button class="tab on" data-tab="upload">Upload from this machine</button>
+          <button class="tab" data-tab="online">Get from the internet</button>
+        </div>
+        <div class="pane" id="pane-upload">
+          <div class="hint">The ISO stays on this server under <span class="mono">data/uploads</span>; only the four wimboot files are sliced into <span class="mono">assets/windows/&lt;slug&gt;</span>.</div>
+          <input type="file" id="win-file" accept=".iso,application/x-iso9660-image" hidden>
+          <div style="display:flex;gap:10px;align-items:center">
+            <button class="btn" id="win-pick">Choose ISO…</button>
+            <span class="hint" id="win-picked">no file selected</span>
+          </div>
+          <div class="prog" id="win-prog" hidden><i></i></div>
+          <button class="btn primary" id="win-upload" disabled>Upload and import</button>
+        </div>
+        <div class="pane" id="pane-online" hidden>
+          <div id="win-sources" style="display:flex;flex-direction:column;gap:8px"></div>
+          <div class="hint">Direct sources download on the server. Manual and assemble sources need a browser or an ISO assembly step, so this hands you the link instead of pretending it can fetch.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal" id="pin-modal" hidden>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="pin-title">
+        <div class="sheet-head">
+          <div>
+            <h3 id="pin-title">Queue a one-shot boot</h3>
+            <p id="pin-sub">—</p>
+          </div>
+          <button class="iconbtn" id="pin-close" title="Close" aria-label="Close">×</button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <label class="hint" for="pin-entry">Entry slug</label>
+          <input class="filter" id="pin-entry" list="pin-entries" style="width:100%" placeholder="ubuntu-24.04">
+          <datalist id="pin-entries"></datalist>
+          <label class="hint" for="pin-note">Note (optional)</label>
+          <input class="filter" id="pin-note" style="width:100%" placeholder="reinstall before the audit">
+          <label class="hint" for="pin-ttl">Expires</label>
+          <select class="filter" id="pin-ttl" style="width:100%">
+            <option value="0">next boot only (consume on use)</option>
+            <option value="60">after 1 hour</option>
+            <option value="1440">after 24 hours</option>
+            <option value="10080">after 7 days</option>
+          </select>
+          <div class="hint" id="pin-error" style="color:#fca5a5"></div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px">
+            <button class="mini" id="pin-cancel">cancel</button>
+            <button class="btn-ctl" id="pin-save">Queue it</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal" id="cmdk" hidden>
+      <div class="sheet" role="dialog" aria-modal="true" aria-label="Command palette">
+        <div class="sheet-head">
+          <div>
+            <h3>Jump to</h3>
+            <p>views, entries and actions · esc closes</p>
+          </div>
+          <button class="iconbtn" id="cmdk-close" title="Close" aria-label="Close">×</button>
+        </div>
+        <input class="filter" id="cmdk-input" style="width:100%" placeholder="dashboard, ubuntu, operations…" autocomplete="off">
+        <div id="cmdk-list" style="margin-top:10px;max-height:46vh;overflow:auto"></div>
+      </div>
+    </div>
+
+    <div class="modal" id="script-modal" hidden>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="script-title">
+        <div class="sheet-head">
+          <div>
+            <h3 id="script-title">iPXE script</h3>
+            <p id="script-sub">exactly what this entry sends to the client</p>
+          </div>
+          <button class="iconbtn" id="script-close" title="Close" aria-label="Close">×</button>
+        </div>
+        <div class="cmdline" style="max-height:52vh;overflow:auto"><span id="script-body"></span></div>
+      </div>
+    </div>
+</div>
+
+<script>
+/* ---------- bilingual console: English / 中文 ---------- */
+const I18N_ZH = {
+ "Monitor": "监控",
+ "Content": "内容",
+ "System": "系统",
+ "Dashboard": "仪表盘",
+ "Sessions": "会话",
+ "Boot library": "引导库",
+ "Image sources": "镜像源",
+ "Operations": "运维",
+ "control plane": "控制面",
+ "Pxeboot control plane ·": "Pxeboot 控制面 ·",
+ "Pxeboot control plane": "Pxeboot 控制面",
+ "Pxeboot — PXE Control Plane": "Pxeboot — PXE 控制台",
+ "online": "在线",
+ "services online": "服务在线",
+ "running": "运行中",
+ "not supervised": "无托管",
+ "supervised by ": "由 … 托管",
+ "DHCP mode": "DHCP 模式",
+ "DHCP disabled": "DHCP 未启用",
+ "port 67 · no leases": "端口 67 · 不分配地址",
+ "stage-1 only over TFTP": "第一阶段仅走 TFTP",
+ "Bootloaders": "引导器",
+ "Catalog": "目录",
+ "Service control": "服务控制",
+ "Services": "服务",
+ "health": "健康",
+ "Active sessions": "活动会话",
+ "clients booting right now": "当前正在引导的客户端",
+ "Boot entries": "引导条目",
+ "enabled / total": "已启用 / 总数",
+ "Client sessions": "客户端会话",
+ "live via SSE": "SSE 实时",
+ "Last 24 hours": "最近 24 小时",
+ "counted from ": "统计自 ",
+ "events · refreshes every 20s": "个事件 · 每 20 秒刷新",
+ "Clients seen": "出现过的客户端",
+ "Menu requests": "菜单请求",
+ "Progress reports": "进度回报",
+ "Failed stages": "失败阶段",
+ "Busiest entry": "最忙条目",
+ "Recent events": "最近事件",
+ "streamed from the boot server": "由引导服务器推送",
+ "Waiting for the first PXE client…": "等待第一台 PXE 客户端…",
+ "No events yet.": "暂无事件。",
+ "All sessions": "全部会话",
+ "filter mac / ip / entry": "过滤 MAC / IP / 条目",
+ "export csv": "导出 CSV",
+ "Firmware": "固件",
+ "Arch": "架构",
+ "Entry": "条目",
+ "Stage": "阶段",
+ "Progress": "进度",
+ "Actions": "操作",
+ "pin next boot": "置顶下次启动",
+ "re-pin": "重新置顶",
+ "no mac": "无 MAC",
+ "no session matches that filter": "没有会话匹配该过滤",
+ "Event log": "事件日志",
+ "newest first · last 40": "最新在前 · 最近 40 条",
+ "clients seen by the boot server": "引导服务器看到过的客户端",
+ "every entry the menu can serve": "菜单能提供的全部条目",
+ "refresh catalog": "刷新目录",
+ "loading the catalogue…": "正在加载目录…",
+ "Linux netboot": "Linux netboot",
+ "ISO netboot": "ISO netboot",
+ "Tools": "工具",
+ "kernel + initrd from the distribution": "发行版的 kernel + initrd",
+ "sanboot straight from a published ISO": "从公开 ISO 直接 sanboot",
+ "imported install media": "已导入的安装媒体",
+ "local disk, iPXE shell, maintenance": "本地盘、iPXE shell、维护",
+ "browse by platform": "按平台浏览",
+ "all entries, search and preview": "全部条目、搜索与预览",
+ "search name / slug / family": "搜索名称 / slug / 家族",
+ "iPXE script": "iPXE 脚本",
+ "exactly what this entry sends to the client": "该条目实际下发给客户端的内容",
+ "could not load the script": "无法加载脚本",
+ "media ready": "媒体就绪",
+ "media missing": "缺少媒体",
+ "manage media": "管理媒体",
+ "add media": "添加媒体",
+ "Choose ISO…": "选择 ISO…",
+ "Upload and import": "上传并导入",
+ "Upload from this machine": "从本机上传",
+ "Get from the internet": "从互联网获取",
+ "no file selected": "未选择文件",
+ "upload done · slicing the ISO…": "上传完成 · 正在切分 ISO…",
+ "downloading · import follows": "下载中 · 随后导入",
+ "uploading ": "正在上传 ",
+ "upload failed: ": "上传失败：",
+ "upload failed: network error": "上传失败：网络错误",
+ "checking local media…": "检查本地媒体…",
+ "Windows media": "Windows 媒体",
+ "where media comes from": "媒体来自哪里",
+ "The ISO stays on this server under": "ISO 保存在本机",
+ "where Windows and Linux images come from": "Windows 与 Linux 镜像来自哪里",
+ "pick a source to browse its images": "选一个源以浏览镜像",
+ "probe sources": "探测来源",
+ "probing mirrors…": "正在探测镜像…",
+ "← all sources": "← 全部来源",
+ "no sources": "没有来源",
+ "sources unavailable": "来源不可用",
+ "not probed yet": "尚未探测",
+ "metadata only": "仅元数据",
+ "no direct link": "无直链",
+ "network error": "网络错误",
+ "failed: ": "失败：",
+ "not automatable: ": "无法自动：",
+ "candidate list failed: ": "候选列表获取失败：",
+ "asking ": "正在请求 ",
+ "service control, then get a machine booting": "先管服务，再让机器引导起来",
+ "this process, right now": "当前进程",
+ "restart, maintenance, audit": "重启、维护、审计",
+ "Restart": "重启",
+ "Stop": "停止",
+ "Stop · click again": "停止 · 再点一次",
+ "Restarting pxeboot…": "正在重启 pxeboot…",
+ "pxeboot is stopped": "pxeboot 已停止",
+ "pxeboot is stopping": "pxeboot 正在停止",
+ "Nothing is listening on the console port. Start it again with the command below.": "控制台端口无人监听。用下面的命令重新启动。",
+ "Nothing answered after 24s. Check the process log, then start it again.": "24 秒无响应。检查日志后重新启动。",
+ "the server did not come back": "服务没有回来",
+ "This process was started in a way that does not listen for console commands.": "该进程的启动方式不支持控制台命令。",
+ "The listener closes now. Every in-flight boot transfer ends with it.": "监听会立即关闭，进行中的引导传输也会中断。",
+ "Boot a machine, end to end": "端到端引导一台机器",
+ "three steps, no config editing": "三步，不用改配置",
+ "Put the target on the same switch": "把目标机接到同一台交换机",
+ "Wired, same broadcast domain as this server. Wi-Fi usually drops PXE broadcasts; use a cable.": "有线，与本服务同广播域。Wi-Fi 通常会丢弃 PXE 广播，请用网线。",
+ "Press F12 at power-on": "开机按 F12",
+ "Pick an entry in the iPXE menu": "在 iPXE 菜单里选一个条目",
+ "Install on this platform": "在本机安装",
+ "same binary everywhere; Docker is a distribution choice, not a requirement": "三平台同一个二进制；Docker 只是分发方式，不是前提",
+ "binary + service": "二进制 + 服务",
+ "no root, just the console": "无需 root，只用控制台",
+ "Linux only: bridge networking cannot carry DHCP broadcasts, so host mode is required.": "仅 Linux：桥接网络无法承载 DHCP 广播，必须用 host 模式。",
+ "Menu only: point your router's PXE option at this box, or use iPXE manually.": "纯菜单模式：把路由器的 PXE 选项指向本机，或用 iPXE 手动引导。",
+ "Maintenance & queued boots": "维护与排队引导",
+ "stop handing out entries without stopping the process": "不停进程也能停止下发条目",
+ "Maintenance mode is off": "维护模式已关闭",
+ "Maintenance mode is on — clients fall back to local disk": "维护模式已开启 — 客户端回退本地盘",
+ "While on, every PXE client is told to fall back to its next boot device. Transfers already in flight keep running.": "开启后，所有 PXE 客户端会被要求回退到下一个启动设备；正在传输的会话不受影响。",
+ "Queued one-shot boots": "排队的一次性引导",
+ "the next boot goes to this entry, then the pin disappears": "下次启动会进入该条目，之后钉子自动消失",
+ "nothing queued": "队列为空",
+ "Expires": "过期",
+ "reload": "重新加载",
+ "remove": "移除",
+ "after 1 hour": "1 小时后",
+ "after 24 hours": "24 小时后",
+ "after 7 days": "7 天后",
+ "Audit trail": "审计记录",
+ "who restarted, pinned or uploaded what · last 40": "谁重启、置顶或上传了什么 · 最近 40 条",
+ "no console actions yet": "暂无控制台操作",
+ "Install progress from the client": "客户端回报安装进度",
+ "WinPE (or any installer) can report back; the session row shows it": "WinPE（或任何安装器）可以回报；会话行会显示",
+ "Drop this into a WinPE": "把它放进 WinPE",
+ "or a provisioning script. No credentials needed; the body is three fields.": "或置备脚本。无需凭据，请求体只有三个字段。",
+ "copy": "复制",
+ "cancel": "取消",
+ "Queue a one-shot boot": "排队一次引导",
+ "Queue it": "加入队列",
+ "Entry slug": "条目 slug",
+ "pick an entry slug": "选一个条目 slug",
+ "Note (optional)": "备注（可选）",
+ "next boot only (consume on use)": "仅下次启动（用后即销毁）",
+ "Jump to": "跳转到",
+ "views, entries and actions · esc closes": "视图、条目与操作 · esc 关闭",
+ "views": "视图",
+ "entries": "条目",
+ "offline · builtin only": "离线 · 仅内置",
+ "proxy": "proxy",
+ "linux": "Linux",
+ "windows": "Windows",
+ "menu": "菜单",
+ "imaging": "写入镜像",
+ "booting": "启动中",
+ "done": "完成",
+ "failed": "失败",
+ "cannot reach the server right now": "暂时连不上服务",
+ "Toggle theme": "切换主题",
+ "Language": "语言",
+ "Or Esc / F9 / F2 depending on the vendor. Choose the network card (often \"IBA GE Slot\" or \"UEFI: IPv4\").": "部分厂商用 Esc / F9 / F2。选网卡（常见 \"IBA GE Slot\" 或 \"UEFI: IPv4\"）。",
+ "0 files": "0 个文件",
+ "off": "关闭",
+ "on": "开启",
+ "port 67": "端口 67",
+ "THIS MACHINE": "本机",
+ "Nothing supervises this process: after Stop, start it again with the command below.": "没有任何托管进程：停止后请用下面的命令重新启动。",
+ "Linux boots straight from the mirror. Windows needs install media first — the entry cards mark the ones that are still missing it.": "Linux 直接从镜像启动；Windows 要先准备好安装媒体 —— 条目卡会标出仍缺媒体的那几条。",
+ "Root needed for ports 67 / 69.": "绑定 67 / 69 端口需要 root。",
+ "Only wired USB / Thunderbolt adapters see PXE broadcasts.": "只有有线 USB / 雷雳网卡能看到 PXE 广播。",
+ "Run as Administrator; allow 67 / 69 / 8080 through the firewall.": "以管理员身份运行；在防火墙放行 67 / 69 / 8080。",
+ "expires ": "过期 ",
+ "PXE Control Plane": "PXE 控制台", "this machine": "本机", "counting what the server actually served.": "统计服务实际下发的量。", "counting what the server actually served": "统计服务实际下发的量", "Official distro mirrors": "官方发行版镜像", "direct": "直链", "manual": "手工", "assemble": "需组装", "metadata": "元数据"
+};
+
+let LANG = (function () {
+  try {
+    const q = new URLSearchParams(location.search).get("lang");
+    if (q === "en" || q === "zh") return q;
+  } catch (e) {}
+  try {
+    const saved = localStorage.getItem("pxb_lang");
+    if (saved === "en" || saved === "zh") return saved;
+  } catch (e) {}
+  return /^zh/i.test(navigator.language || "") ? "zh" : "en";
+})();
+
+const I18N_ORIG = new Map();
+
+function i18nMsg(k) {
+  let m;
+  if ((m = k.match(/^menu served to (.+)$/))) return "菜单下发给 " + m[1];
+  if ((m = k.match(/^next boot pinned to (.+)$/))) return "已置顶下次启动：" + m[1];
+  if ((m = k.match(/^one-shot boot into (.+) \(consumed\)$/))) return "一次性引导进入 " + m[1] + "（已消费）";
+  if (k === "maintenance mode on") return "维护模式已开启";
+  if (k === "maintenance mode off") return "维护模式已关闭";
+  if ((m = k.match(/^(\d+) sessions?$/))) return m[1] + " 个会话";
+  if ((m = k.match(/^(\d+) entries$/))) return m[1] + " 个条目";
+  if ((m = k.match(/^(\d+) files$/))) return m[1] + " 个文件";
+  if ((m = k.match(/^(\d+) of (\d+) sessions$/))) return m[2] + " 个会话中的 " + m[1] + " 个";
+  if ((m = k.match(/^([a-z0-9-]+): (.+)$/))) {
+    const st = I18N_ZH[m[1]];
+    if (st) return st + "：" + m[2];
+  }
+  if ((m = k.match(/^(\d+) enabled \/ (\d+) total$/))) return m[1] + " 已启用 / 共 " + m[2];
+  if ((m = k.match(/^counted from (\d+) events$/))) return "统计自 " + m[1] + " 个事件";
+  if (k === "refreshes every 20s") return "每 20 秒刷新";
+  if ((m = k.match(/^(\d+) families$/))) return m[1] + " 个家族";
+  if ((m = k.match(/^(\d+) versions$/))) return m[1] + " 个版本";
+  if ((m = k.match(/^(\d+) iPXE binaries$/))) return m[1] + " 个 iPXE 二进制";
+  if ((m = k.match(/^dhcp (off|proxy|on)$/))) return m[1] === "off" ? "DHCP 关闭" : (m[1] === "proxy" ? "DHCP 代理" : "DHCP 开启");
+  if ((m = k.match(/^expires (\d{1,2}:\d{2}(:\d{2})?)$/))) return "过期 " + m[1];
+  return null;
+}
+
+function i18nPhrase(k) {
+  const tail = k.match(/\s*·\s*$/);
+  if (tail && tail.index > 0) {
+    const v = i18nPhrase(k.slice(0, tail.index).trim());
+    if (v) return v + " ·";
+  }
+  if (I18N_ZH[k] !== undefined) return I18N_ZH[k];
+  const msg = i18nMsg(k);
+  if (msg) return msg;
+  if (k.indexOf(" · ") !== -1) {
+    let hit = false;
+    const parts = k.split(" · ").map(function (p) {
+      const t = p.trim();
+      const v = I18N_ZH[t] !== undefined ? I18N_ZH[t] : i18nMsg(t);
+      if (v) { hit = true; return v; }
+      return p;
+    });
+    if (hit) return parts.join(" · ");
+  }
+  return null;
+}
+
+function i18nTextNode(n) {
+  const p = n.parentElement;
+  if (!p) return;
+  const tag = p.tagName;
+  if (tag === "SCRIPT" || tag === "STYLE" || tag === "TEXTAREA") return;
+  if ((p.closest(".cmdline") && !p.closest("button")) || p.closest("#langswitch")) return;
+  const raw = n.nodeValue || "";
+  const key = raw.trim();
+  if (!key || key.length > 180) return;
+  if (!I18N_ORIG.has(n)) I18N_ORIG.set(n, raw);
+  const tr = i18nPhrase(key);
+  if (tr == null) return;
+  const lead = (raw.match(/^\s*/) || [""])[0];
+  const trail = (raw.match(/\s*$/) || [""])[0];
+  const next = lead + tr + trail;
+  if (n.nodeValue !== next) n.nodeValue = next;
+}
+
+function i18nAttrs(root) {
+  if (!root || root.nodeType !== 1) return;
+  root.querySelectorAll("[title],[placeholder],[aria-label]").forEach(function (el) {
+    ["title", "placeholder", "aria-label"].forEach(function (a) {
+      const v = el.getAttribute(a);
+      if (!v) return;
+      const tr = i18nPhrase(v.trim());
+      if (tr == null) return;
+      if (!el.__i18n) el.__i18n = {};
+      if (!(a in el.__i18n)) el.__i18n[a] = v;
+      el.setAttribute(a, tr);
+    });
+  });
+}
+
+function i18nScan(root) {
+  if (LANG !== "zh" || !root) return;
+  if (root.nodeType === 3) { i18nTextNode(root); return; }
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  nodes.forEach(i18nTextNode);
+  i18nAttrs(root.nodeType === 1 ? root : null);
+  if (I18N_ORIG.size > 6000) {
+    I18N_ORIG.forEach(function (v, n) { if (!n.isConnected) I18N_ORIG.delete(n); });
+  }
+}
+
+function i18nRestore() {
+  I18N_ORIG.forEach(function (orig, n) {
+    if (n.isConnected && n.nodeValue !== orig) n.nodeValue = orig;
+  });
+  I18N_ORIG.clear();
+  document.querySelectorAll("[title],[placeholder],[aria-label]").forEach(function (el) {
+    if (!el.__i18n) return;
+    for (const a in el.__i18n) el.setAttribute(a, el.__i18n[a]);
+    el.__i18n = {};
+  });
+}
+
+function setLang(lang) {
+  const next = lang === "zh" ? "zh" : "en";
+  LANG = next;
+  try { localStorage.setItem("pxb_lang", next); } catch (e) {}
+  document.documentElement.lang = next === "zh" ? "zh-CN" : "en";
+  document.querySelectorAll("#langswitch button").forEach(function (b) {
+    b.classList.toggle("on", b.dataset.lang === next);
+  });
+  if (next === "zh") i18nScan(document.body);
+  else i18nRestore();
+}
+
+(function i18nBoot() {
+  const bar = document.getElementById("langswitch");
+  if (bar) {
+    bar.addEventListener("click", function (e) {
+      const b = e.target.closest("button[data-lang]");
+      if (b) setLang(b.dataset.lang);
+    });
+    bar.querySelectorAll("button").forEach(function (b) {
+      b.classList.toggle("on", b.dataset.lang === LANG);
+    });
+  }
+  document.documentElement.lang = LANG === "zh" ? "zh-CN" : "en";
+  if (LANG === "zh") i18nScan(document.body);
+  let raf = 0;
+  const pending = [];
+  const obs = new MutationObserver(function (muts) {
+    if (LANG !== "zh") return;
+    muts.forEach(function (m) {
+      if (m.type !== "childList") return;
+      m.addedNodes.forEach(function (n) {
+        if (n.nodeType === 1 || n.nodeType === 3) pending.push(n);
+      });
+    });
+    if (!pending.length || raf) return;
+    raf = requestAnimationFrame(function () {
+      raf = 0;
+      const batch = pending.splice(0, pending.length);
+      batch.forEach(function (n) { if (n.isConnected) i18nScan(n); });
+    });
+  });
+  obs.observe(document.body, { childList: true, subtree: true });
+})();
+
+
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/* ---------- views ---------- */
+const VIEWS = {
+  dashboard: { title: "Dashboard", sub: "Pxeboot control plane" },
+  library: { title: "Boot library", sub: "every entry the menu can serve" },
+  images: { title: "Image sources", sub: "where Windows and Linux images come from" },
+  sessions: { title: "Sessions", sub: "clients seen by the boot server" },
+  setup: { title: "Operations", sub: "service control, then get a machine booting" },
+};
+function hashTarget() {
+  const raw = (location.hash || "").replace(/^#/, "");
+  const eq = raw.indexOf("=");
+  if (eq < 0) return { view: raw.toLowerCase(), arg: null };
+  return { view: raw.slice(0, eq).toLowerCase(), arg: raw.slice(eq + 1) || null };
+}
+function currentView() {
+  const h = hashTarget().view;
+  if (h === "win" || h === "windows") return "library";
+  if (h === "images" || h === "sources") return "images";
+  if (h === "library") return "library";
+  if (h === "sessions") return "sessions";
+  if (h === "setup" || h === "ops") return "setup";
+  return "dashboard";
+}
+function setView(v) {
+  document.querySelectorAll(".view").forEach((el) => { el.hidden = el.id !== "view-" + v; });
+  document.querySelectorAll(".nav").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
+  const meta = VIEWS[v] || VIEWS.dashboard;
+  $("view-title").textContent = meta.title;
+  $("view-sub").innerHTML = meta.sub + ' · <span id="endpoint" class="mono">' + esc(endpointText) + "</span>";
+  if (v === "dashboard") renderDay();
+  if (v === "library") renderLibrary();
+  if (v === "setup") {
+    if (statusData) renderSetup(); else loadStatus().then(renderSetup);
+    loadService(); loadMaint(); loadQueue(); loadAudit();
+    $("progress-cmd").textContent = progressCommand();
+  }
+  const target = hashTarget();
+  if (v === "images" && target.arg && target.arg !== selSrc) openSource(target.arg);
+  if (v === "library" && (target.view === "win" || target.view === "windows") && target.arg) openWin(target.arg);
+}
+let endpointText = "—";
+window.addEventListener("hashchange", () => setView(currentView()));
+document.querySelectorAll(".nav").forEach((b) => b.addEventListener("click", () => {
+  location.hash = b.dataset.view;
+  setView(b.dataset.view);
+}));
+
+/* ---------- status ---------- */
+let startedAt = 0;
+function fmtDur(ms) {
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return s + "s";
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + "m " + (s % 60) + "s";
+  return Math.floor(m / 60) + "h " + (m % 60) + "m";
+}
+let statusData = null;
+async function loadStatus() {
+  const s = await fetch("/api/status").then((r) => r.json());
+  statusData = s;
+  startedAt = new Date(s.started).getTime();
+  endpointText = s.server_url.replace(/^http:\/\//, "");
+  const ep = $("endpoint"); if (ep) ep.textContent = endpointText;
+  $("m-active").textContent = s.stats.active;
+  $("m-dhcp").textContent = s.dhcp.mode;
+  $("m-dhcp-foot").textContent = "port " + s.dhcp.port + " · no leases";
+  $("m-ports").textContent = s.tftp.port + " / " + (s.http.addr.split(":").pop() || "8080");
+  $("h-dhcp-port").textContent = ":" + s.dhcp.port;
+  $("h-tftp-port").textContent = ":" + s.tftp.port;
+  $("h-http-port").textContent = ":" + (s.http.addr.split(":").pop() || "8080");
+  $("h-files").textContent = s.bootloaders.files.length + " files";
+  const cat = s.catalog || { mode: "offline" };
+  if (cat.mode === "online") {
+    $("h-catalog-meta").textContent = cat.families + " families · " + cat.versions + " versions";
+    $("h-catalog").className = "dot ok";
+  } else if (cat.mode === "discovering") {
+    $("h-catalog-meta").textContent = "probing mirrors…";
+    $("h-catalog").className = "dot warn";
+  } else {
+    $("h-catalog-meta").textContent = "offline · builtin only";
+    $("h-catalog").className = "dot warn";
+  }
+  if (s.dhcp.mode === "off") {
+    $("h-dhcp").className = "dot bad";
+    $("svc-dot").className = "dot warn";
+    $("svc-text").textContent = "DHCP disabled";
+  }
+  tick();
+}
+
+/* ---------- library: platform → family → entry ---------- */
+let entries = [], libL1 = null, libL2 = null;
+
+function libTop() {
+  const all = entries;
+  const kern = all.filter((e) => e.boot_type === "kernel" && e.os_family !== "windows");
+  const iso = all.filter((e) => e.boot_type === "iso");
+  const win = all.filter((e) => e.os_family === "windows" || e.boot_type === "wim");
+  const other = all.filter((e) => !["kernel", "iso", "wim"].includes(e.boot_type) && e.os_family !== "windows");
+  return [
+    { id: "kernel", k: "Linux netboot", items: kern, foot: "kernel + initrd from the distribution" },
+    { id: "iso", k: "ISO netboot", items: iso, foot: "sanboot straight from a published ISO" },
+    { id: "windows", k: "Windows", items: win, foot: win.length ? "imported install media" : "pxeboot import windows" },
+    { id: "tools", k: "Tools", items: other, foot: "local disk, iPXE shell, maintenance" },
+  ];
+}
+
+function groupBy(list, key) {
+  const out = [];
+  const idx = new Map();
+  list.forEach((it) => {
+    const k = key(it);
+    if (!idx.has(k)) { idx.set(k, { name: k, items: [] }); out.push(idx.get(k)); }
+    idx.get(k).items.push(it);
+  });
+  return out;
+}
+
+function crumb(parts) {
+  return parts.map((p, i) => {
+    if (i === parts.length - 1) return '<span class="cur">' + esc(p.label) + "</span>";
+    return '<button data-step="' + p.step + '">' + esc(p.label) + "</button>";
+  }).join('<span class="sep">/</span>');
+}
+
+function libState() {
+  const arg = (hashTarget().arg || "").split("/");
+  return { l1: arg[0] || null, l2: arg[1] ? decodeURIComponent(arg[1]) : null };
+}
+function renderLibrary() {
+  $("lib-count").textContent = entries.length + " entries";
+  const q = ($("lib-filter") ? $("lib-filter").value : "").trim().toLowerCase();
+  if (q) {
+    const hits = entries.filter((e) => ((e.name || "") + " " + (e.slug || "") + " " + (e.category || "") + " " + (e.os_family || "")).toLowerCase().includes(q));
+    $("lib-count").textContent = hits.length + " of " + entries.length + " entries match";
+    $("lib-crumb").hidden = true;
+    $("lib-body").innerHTML = hits.length
+      ? '<div class="cards">' + hits.map(entryCard).join("") + "</div>"
+      : '<div class="empty">Nothing matches "' + esc(q) + '". Try a family name or a slug like <span class="mono">ubuntu</span>.</div>';
+    return;
+  }
+  const st = libState();
+  libL1 = st.l1; libL2 = st.l2;
+  const tops = libTop();
+  const top = tops.find((t) => t.id === libL1);
+  const parts = [{ label: "Boot library", step: "root" }];
+  if (top) parts.push({ label: top.k, step: "l1", cur: true });
+  if (libL2) parts.push({ label: libL2 });
+  $("lib-crumb").hidden = parts.length === 1;
+  $("lib-crumb").innerHTML = crumb(parts);
+  $("lib-crumb").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    const step = b.dataset.step;
+    location.hash = step === "root" ? "#library" : "#library=" + encodeURIComponent(libL1);
+  }));
+
+  const body = $("lib-body");
+  if (!top) {
+    body.innerHTML = '<div class="catgrid">' + tops.map((t) => `
+      <button class="cat" data-l1="${t.id}">
+        <div class="cat-k">${esc(t.k)}</div>
+        <div class="cat-v">${t.items.length}</div>
+        <div class="cat-f">${esc(t.foot)}</div>
+      </button>`).join("") + "</div>";
+    body.querySelectorAll("[data-l1]").forEach((b) => b.addEventListener("click", () => {
+      location.hash = "#library=" + b.dataset.l1;
+    }));
+    return;
+  }
+
+  if (top.id === "windows" || !top.items.length) {
+    body.innerHTML = top.items.length
+      ? '<div class="cards">' + top.items.map(entryCard).join("") + "</div>"
+      : '<div class="empty">No Windows entries yet. Run <span class="mono">pxeboot import windows --iso &lt;path&gt; --slug &lt;slug&gt;</span> and the install media lands here.</div>';
+    return;
+  }
+
+  const fams = groupBy(top.items, (e) => e.category || "Other");
+  if (!libL2) {
+    body.innerHTML = '<div class="famlist">' + fams.map((f) => `
+      <button class="fam" data-fam="${esc(f.name)}">
+        <span class="fam-name">${esc(f.name)}</span>
+        <span class="fam-meta">${f.items.length} ${f.items.length === 1 ? "version" : "versions"} →</span>
+      </button>`).join("") + "</div>";
+    body.querySelectorAll("[data-fam]").forEach((b) => b.addEventListener("click", () => {
+      location.hash = "#library=" + encodeURIComponent(libL1) + "/" + encodeURIComponent(b.dataset.fam);
+    }));
+    return;
+  }
+
+  const fam = fams.find((f) => f.name === libL2);
+  body.innerHTML = fam
+    ? '<div class="cards">' + fam.items.map(entryCard).join("") + "</div>"
+    : '<div class="empty">That family is gone from the catalog. Refresh and try again.</div>';
+}
+
+function entryCard(e) {
+  const isWin = e.os_family === "windows";
+  const ready = !!(winItems[e.slug] || {}).ready;
+  const media = isWin
+    ? '<span class="media ' + (ready ? "ok" : "miss") + '">' + (ready ? "media ready" : "media missing") + "</span>"
+      + '<button class="mini" style="margin-left:auto" data-media="' + esc(e.slug) + '">'
+      + (ready ? "manage media" : "add media") + "</button>"
+    : "";
+  return `
+    <article class="entry ${e.enabled !== false ? "on" : ""}">
+      <div class="entry-top">
+        <span class="badge">${esc(e.category)}</span>
+        <span class="badge ${e.enabled !== false ? "live" : "off"}">${e.enabled !== false ? "enabled" : "disabled"}</span>
+      </div>
+      <h3>${esc(e.name)}</h3>
+      <p>${esc(e.description || e.boot_type)}</p>
+      <div class="entry-foot">
+        <button class="mini" data-script="${esc(e.slug)}">script</button>
+        <span class="badge">${esc(e.arch)}</span>
+        <span class="badge">${esc(e.boot_type)}</span>
+        <span class="badge">${esc(e.os_family)}</span>${media}
+      </div>
+    </article>`;
+}
+
+async function refreshCatalog() {
+  const btn = $("lib-refresh");
+  btn.disabled = true; btn.textContent = "probing…";
+  try {
+    await fetch("/api/catalog/refresh", { method: "POST" });
+    await loadEntries();
+    await loadStatus();
+  } finally {
+    btn.disabled = false; btn.textContent = "refresh catalog";
+  }
+}
+
+async function loadEntries() {
+  entries = await fetch("/api/entries").then((r) => r.json());
+  const enabled = entries.filter((e) => e.enabled !== false).length;
+  $("m-entries").textContent = enabled;
+  $("m-entries-foot").textContent = enabled + " enabled / " + entries.length + " total";
+  renderLibrary();
+}
+
+/* ---------- image sources: source → platform → release ---------- */
+let srcState = null, selSrc = null, cands = [], candOS = null, candLang = null;
+
+async function loadSources(probe) {
+  const btn = $("src-refresh");
+  if (probe && btn) { btn.disabled = true; btn.textContent = "probing…"; }
+  try {
+    const d = await fetch("/api/sources" + (probe ? "?probe=1" : "")).then((r) => r.json());
+    if (!d || !d.sources) throw new Error("no sources");
+    srcState = d;
+    renderChains(d);
+    renderSrcRows(d);
+  } catch (e) {
+    $("src-sub").textContent = "sources unavailable";
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "probe sources"; }
+  }
+}
+
+function renderChains(d) {
+  ["linux", "windows"].forEach((p) => {
+    const el = $("chain-" + p);
+    if (!el) return;
+    el.innerHTML = (d[p] || []).map((id, i) =>
+      '<span class="' + (i === 0 ? "first" : "") + '">' + esc(id) + "</span>"
+    ).join('<span class="arrow">→</span>');
+  });
+}
+
+function renderSrcRows(d) {
+  const rows = d.sources || [];
+  const indexed = rows.reduce((a, r) => a + (r.candidates || 0), 0);
+  const probed = rows.some((r) => r.state && r.state !== "unknown");
+  $("src-sub").textContent = rows.length + " sources · " + (probed ? indexed + " images indexed" : "not probed yet") + " · click a row to browse";
+  $("sources").innerHTML = rows.map((r) => {
+    const capClass = r.cap === "direct" ? "direct" : r.cap === "manual" ? "manual" : r.cap === "assemble" ? "assemble" : "";
+    const dot = r.state === "ok" ? "ok" : r.state === "down" ? "bad" : r.state === "unknown" ? "unknown" : "warn";
+    const picks = [
+      r.preferred_linux ? `<button class="pick ${r.preferred_linux === 1 ? "on" : ""}" data-p="linux" data-id="${esc(r.id)}">linux #${r.preferred_linux}</button>` : "",
+      r.preferred_windows ? `<button class="pick ${r.preferred_windows === 1 ? "on" : ""}" data-p="windows" data-id="${esc(r.id)}">windows #${r.preferred_windows}</button>` : "",
+    ].join("");
+    return `<div class="srcrow ${selSrc === r.id ? "sel" : ""}" data-src="${esc(r.id)}">
+      <span class="sname"><span class="dot ${dot}"></span>${esc(r.label)}</span>
+      <span class="cap ${capClass}">${esc(r.cap)}</span>
+      <span class="sdetail" data-detail="${esc(r.detail || r.note || "—")}">${esc(r.detail || r.note || "—")}</span>
+      <span class="spicks">${picks}<button class="pick" data-speed="${esc(r.id)}">test</button></span>
+    </div>`;
+  }).join("");
+  $("sources").querySelectorAll(".srcrow").forEach((row) => {
+    row.addEventListener("click", () => openSource(row.dataset.src));
+  });
+  $("sources").querySelectorAll(".pick").forEach((b) => {
+    if (b.dataset.speed) {
+      b.addEventListener("click", (ev) => { ev.stopPropagation(); probeSourceSpeed(b); });
+      return;
+    }
+    if (b.classList.contains("on")) { b.disabled = true; return; }
+    b.addEventListener("click", (ev) => { ev.stopPropagation(); preferSource(b.dataset.p, b.dataset.id); });
+  });
+}
+
+async function probeSourceSpeed(btn) {
+  const id = btn.dataset.speed;
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = "…";
+  try {
+    const d = await fetch("/api/sources/speed?id=" + encodeURIComponent(id)).then((r) => r.json());
+    const row = btn.closest(".srcrow");
+    const detail = row && row.querySelector(".sdetail");
+    const base = detail ? (detail.dataset.detail || "") : "";
+    if (detail) {
+      detail.textContent = d.ok
+        ? base + " · " + d.ms + "ms" + (d.mbps ? " · " + d.mbps + " MB/s" : " · http " + d.status)
+        : base + " · unreachable (" + (d.error || ("http " + d.status)) + ")";
+    }
+    btn.textContent = d.ok ? d.ms + "ms" : "fail";
+  } catch (e) {
+    btn.textContent = "fail";
+  }
+  setTimeout(() => { btn.disabled = false; btn.textContent = old; }, 4000);
+}
+
+async function preferSource(platform, id) {
+  const res = await fetch("/api/sources", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ platform, id }),
+  });
+  if (res.ok) await loadSources();
+}
+
+async function openSource(id) {
+  selSrc = id; candOS = null; candLang = null; cands = [];
+  const row = (srcState && srcState.sources || []).find((r) => r.id === id) || { label: id, note: "" };
+  $("cand-panel").hidden = false;
+  history.replaceState(null, "", "#images=" + encodeURIComponent(id));
+  $("cand-title").textContent = row.label || id;
+  $("cand-sub").textContent = "loading the catalogue…";
+  $("cand-os").innerHTML = ""; $("cand-sub2").innerHTML = "";
+  $("cand-list").innerHTML = '<div class="empty">loading…</div>';
+  renderSrcRows(srcState || { sources: [] });
+  try {
+    const d = await fetch("/api/sources/candidates?id=" + encodeURIComponent(id)).then((r) => r.json());
+    cands = d.candidates || [];
+    if (d.error) { $("cand-sub").textContent = d.error; }
+    const groups = groupBy(cands, (c) => c.os || "Other");
+    groups.sort((a, b) => b.items.length - a.items.length);
+    candOS = groups.length ? groups[0].name : null;
+    renderCands();
+  } catch (e) {
+    $("cand-sub").textContent = "candidate list failed: " + e.message;
+  }
+}
+
+function renderCands() {
+  const groups = groupBy(cands, (c) => c.os || "Other");
+  groups.sort((a, b) => b.items.length - a.items.length);
+  const row = (srcState && srcState.sources || []).find((r) => r.id === selSrc) || { note: "", cap: "" };
+  $("cand-title").textContent = row.label || selSrc;
+  $("cand-sub").textContent = cands.length + " images · " + (row.note || "browse by platform");
+  const picks = [
+    row.preferred_linux ? `<button class="pick ${row.preferred_linux === 1 ? "on" : ""}" data-p="linux" data-id="${esc(selSrc)}">linux #${row.preferred_linux}</button>` : "",
+    row.preferred_windows ? `<button class="pick ${row.preferred_windows === 1 ? "on" : ""}" data-p="windows" data-id="${esc(selSrc)}">windows #${row.preferred_windows}</button>` : "",
+  ].join("");
+  $("cand-picks").innerHTML = picks;
+  $("cand-picks").querySelectorAll(".pick").forEach((b) => {
+    if (b.classList.contains("on")) { b.disabled = true; return; }
+    b.addEventListener("click", () => preferSource(b.dataset.p, b.dataset.id));
+  });
+
+  $("cand-os").innerHTML = groups.map((g) => `
+    <button class="chip ${g.name === candOS ? "on" : ""}" data-os="${esc(g.name)}">${esc(g.name)} <b>${g.items.length}</b></button>
+  `).join("");
+  $("cand-os").querySelectorAll("[data-os]").forEach((b) => b.addEventListener("click", () => {
+    candOS = b.dataset.os; candLang = null; renderCands();
+  }));
+
+  const within = groups.find((g) => g.name === candOS);
+  if (!within) { $("cand-sub2").innerHTML = ""; $("cand-list").innerHTML = '<div class="empty">nothing listed for this source yet.</div>'; return; }
+
+  const byGroup = within.items.some((c) => c.group);
+  const byLang = !byGroup && within.items.some((c) => c.lang);
+  const keyOf = (c) => (byGroup ? (c.group || "other") : byLang ? (c.lang || "other") : (c.edition || c.kind || "other"));
+  const keys = groupBy(within.items, keyOf);
+  keys.sort((a, b) => b.items.length - a.items.length);
+  if (!candLang) {
+    if (byLang) {
+      const en = keys.find((k) => k.name === "en-us") || keys.find((k) => k.name === "en" || k.name === "en-gb");
+      candLang = en ? en.name : (keys[0] ? keys[0].name : null);
+    } else {
+      candLang = keys[0] ? keys[0].name : null;
+    }
+  }
+  if (keys.length > 1) {
+    const all = keys.reduce((a, k) => a + k.items.length, 0);
+    let shown = keys;
+    if (keys.length > 10) {
+      shown = keys.slice(0, 8);
+      const cur = keys.find((k) => k.name === candLang);
+      if (cur && !shown.includes(cur)) shown.push(cur);
+    }
+    $("cand-sub2").innerHTML =
+      shown.map((k) => `<button class="chip ${k.name === candLang ? "on" : ""}" data-key="${esc(k.name)}">${esc(k.name)} <b>${k.items.length}</b></button>`).join("") +
+      (shown.length < keys.length ? `<button class="chip ghost" data-key="__all">all ${keys.length} groups · ${all}</button>` : "") +
+      (shown.length === keys.length ? `<button class="chip ghost ${candLang === "__all" ? "on" : ""}" data-key="__all">all · ${all}</button>` : "");
+    $("cand-sub2").querySelectorAll("[data-key]").forEach((b) => b.addEventListener("click", () => {
+      candLang = b.dataset.key; renderCands();
+    }));
+  } else {
+    $("cand-sub2").innerHTML = "";
+  }
+
+  const list = candLang === "__all"
+    ? within.items
+    : within.items.filter((c) => keyOf(c) === candLang);
+  $("cand-list").innerHTML = list.length
+    ? list.slice(0, 400).map(candRow).join("") + (list.length > 400 ? '<div class="empty">' + (list.length - 400) + " more hidden — narrow with a chip above</div>" : "")
+    : '<div class="empty">nothing in this group.</div>';
+}
+
+function candRow(c) {
+  const sub = [c.edition, c.lang, c.arch].filter(Boolean).join(" · ");
+  let act;
+  if (c.url) {
+    act = '<a class="act" href="' + esc(c.url) + '" target="_blank" rel="noopener">download</a>';
+  } else if (c.fetch_url) {
+    act = '<a class="act" href="' + esc(c.fetch_url) + '" target="_blank" rel="noopener">open source</a>';
+  } else {
+    act = '<span class="none">' + esc(c.kind === "metadata" ? "metadata only" : "no direct link") + "</span>";
+  }
+  return '<div class="cand"><div class="cn">' + esc(c.version || c.os) + (sub ? "<i>" + esc(sub) + "</i>" : "") + "</div>" +
+    '<span class="tag">' + esc(String(c.kind || "—").replace(/^iso\//, "")) + "</span>" + act + "</div>";
+}
+
+/* ---------- sessions + events ---------- */
+let sessionRows = [];
+let hostsData = [];
+let sessFilter = "";
+
+function sessionMatch(s) {
+  if (!sessFilter) return true;
+  const hay = (s.mac || "") + " " + (s.ip || "") + " " + (s.entry || "") + " " + (s.stage || "");
+  return hay.toLowerCase().includes(sessFilter);
+}
+
+function stageCell(s) {
+  return '<span class="stage"><span class="dot ' + (s.stage === "failed" ? "bad" : "") + '"></span>' + esc(s.stage) + "</span>";
+}
+
+function pinActions(s) {
+  const mac = s.mac || "";
+  if (!mac) return '<span class="none">no mac</span>';
+  const pinned = hostsData.some((h) => (h.mac || "").toLowerCase() === mac.toLowerCase());
+  return '<button class="mini ' + (pinned ? "primary" : "") + '" data-pin="' + esc(mac) + '">' + (pinned ? "re-pin" : "pin next boot") + "</button>";
+}
+
+async function loadSessions() {
+  try {
+    const rows = await fetch("/api/sessions").then((r) => r.json());
+    sessionRows = rows || [];
+  } catch (e) { return; }
+  const shown = sessionRows.filter(sessionMatch);
+  $("sess-count").textContent = sessFilter
+    ? shown.length + " of " + sessionRows.length + " sessions · live via SSE"
+    : sessionRows.length + " sessions · live via SSE";
+  const dashboardRows = sessionRows.slice(0, 5);
+  if (dashboardRows.length) {
+    $("sessions").innerHTML = dashboardRows.map((s) => `
+      <tr>
+        <td class="mono">${esc(s.mac || s.ip)}</td>
+        <td>${esc(s.firmware || "—")}</td>
+        <td>${esc(s.entry || "—")}</td>
+        <td>${stageCell(s)}</td>
+        <td><div class="bar"><i style="width:${Math.max(4, s.progress || 0)}%"></i></div></td>
+      </tr>`).join("");
+  }
+  const full = $("sessions-full");
+  if (!full) return;
+  full.innerHTML = shown.length ? shown.map((s) => `
+    <tr>
+      <td class="mono">${esc(s.mac || "—")}</td>
+      <td class="mono">${esc(s.ip || "—")}</td>
+      <td>${esc(s.firmware || "—")}</td>
+      <td>${esc(s.arch || "—")}</td>
+      <td>${esc(s.entry || "—")}</td>
+      <td>${stageCell(s)}</td>
+      <td><div class="bar" title="${(s.progress || 0) + "%"}"><i style="width:${Math.max(4, s.progress || 0)}%"></i></div></td>
+      <td>${pinActions(s)}</td>
+    </tr>`).join("") : '<tr><td colspan="8"><div class="empty">' + (sessionRows.length ? "no session matches that filter" : "Waiting for the first PXE client…") + "</td></tr>";
+}
+
+function exportSessions() {
+  const head = ["mac", "ip", "firmware", "arch", "entry", "stage", "progress", "started_at", "last_seen"];
+  const lines = [head.join(",")].concat(sessionRows.map((s) => head.map((k) => {
+    const v = s[k] == null ? "" : String(s[k]);
+    return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  }).join(",")));
+  const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "pxeboot-sessions.csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+function pushEvent(box, ev) {
+  if (!box) return;
+  if (box.querySelector(".empty")) box.innerHTML = "";
+  const el = document.createElement("div");
+  el.className = "ev";
+  const t = new Date(ev.time).toLocaleTimeString("en-GB", { hour12: false });
+  el.innerHTML = "<time>" + t + "</time><span>" + esc(ev.message) + "</span>";
+  box.prepend(el);
+  while (box.children.length > 40) box.lastChild.remove();
+}
+
+function addEvent(ev) {
+  pushEvent($("events"), ev);
+  pushEvent($("events-full"), ev);
+  if (ev.kind === "menu") loadSessions();
+}
+
+function tick() {
+  if (startedAt) $("uptime").textContent = fmtDur(Date.now() - startedAt);
+}
+
+
+
+/* ---------- last 24 hours ---------- */
+let dayAt = 0;
+
+async function renderDay() {
+  if (Date.now() - dayAt < 20000) return;
+  dayAt = Date.now();
+  const box = $("day-kv");
+  if (!box) return;
+  const d = await fetch("/api/events/history?limit=400").then((r) => r.json()).catch(() => ({ events: [] }));
+  const since = Date.now() - 24 * 3600 * 1000;
+  const recent = (d.events || []).filter((e) => new Date(e.time).getTime() >= since);
+  const menus = recent.filter((e) => e.kind === "menu").length;
+  const progress = recent.filter((e) => e.kind === "progress").length;
+  const macs = new Set(sessionRows.map((s) => s.mac || s.ip));
+  const fails = sessionRows.filter((s) => s.stage === "failed").length;
+  const counts = {};
+  sessionRows.forEach((s) => { if (s.entry) counts[s.entry] = (counts[s.entry] || 0) + 1; });
+  const busiest = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+  const items = [
+    ["Clients seen", macs.size],
+    ["Menu requests", menus],
+    ["Progress reports", progress],
+    ["Failed stages", fails],
+    ["Busiest entry", busiest ? busiest[0] + " ×" + busiest[1] : "—"],
+  ];
+  box.innerHTML = items.map(([k, v]) =>
+    '<div class="kv-item"><div class="kv-k">' + esc(k) + '</div><div class="kv-v">' + esc(String(v)) + "</div></div>").join("");
+  $("day-sub").textContent = "counted from " + recent.length + " events · refreshes every 20s";
+}
+
+/* ---------- command palette ---------- */
+function cmdItems() {
+  const views = [
+    ["dashboard", "Dashboard", "metrics, sessions, day summary"],
+    ["sessions", "Sessions", "every client, pin one-shot boots"],
+    ["library", "Boot library", "all entries, search and preview"],
+    ["images", "Image sources", "where media comes from"],
+    ["setup", "Operations", "restart, maintenance, audit"],
+  ];
+  const items = views.map(([v, label, sub]) => ({ label, sub, run: () => { location.hash = "#" + v; setView(v); } }));
+  (entries || []).slice(0, 120).forEach((e) => {
+    items.push({
+      label: e.name || e.slug,
+      sub: "entry · " + e.slug + (e.category ? " · " + e.category : ""),
+      run: () => { $("lib-filter").value = e.slug; location.hash = "#library"; setView("library"); },
+    });
+  });
+  return items;
+}
+
+function renderCmd(q) {
+  const list = cmdItems().filter((it) => !q || (it.label + " " + it.sub).toLowerCase().includes(q));
+  $("cmdk-list").innerHTML = list.length ? list.slice(0, 12).map((it, i) =>
+    '<button class="qrow-lite" data-ci="' + i + '" style="width:100%;text-align:left;background:transparent;border:0;border-top:1px solid rgba(255,255,255,.05);padding:9px 2px;cursor:pointer;color:inherit;font:inherit">' +
+    "<b style=\"font-size:12.5px\">" + esc(it.label) + "</b>" +
+    '<span style="display:block;font-size:11px;color:#7c8593;margin-top:2px">' + esc(it.sub) + "</span></button>").join("")
+    : '<div class="empty" style="padding:14px 2px">nothing matches</div>';
+  $("cmdk-list").querySelectorAll("[data-ci]").forEach((b) => b.addEventListener("click", () => {
+    list[Number(b.dataset.ci)].run();
+    $("cmdk").hidden = true;
+  }));
+}
+
+function openCmd() {
+  $("cmdk").hidden = false;
+  $("cmdk-input").value = "";
+  renderCmd("");
+  setTimeout(() => $("cmdk-input").focus(), 20);
+}
+
+$("cmdk-close").addEventListener("click", () => { $("cmdk").hidden = true; });
+$("cmdk-input").addEventListener("input", (ev) => renderCmd(ev.target.value.trim().toLowerCase()));
+$("cmdk").addEventListener("click", (ev) => { if (ev.target.id === "cmdk") $("cmdk").hidden = true; });
+document.addEventListener("keydown", (ev) => {
+  if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k") { ev.preventDefault(); openCmd(); return; }
+  if (ev.key === "Escape") {
+    $("cmdk").hidden = true;
+    $("pin-modal").hidden = true;
+    $("script-modal").hidden = true;
+  }
+});
+
+/* ---------- service control ---------- */
+let svcInfo = null, svcArmed = null, svcTimer = null;
+
+async function loadService() {
+  try {
+    svcInfo = await fetch("/api/service", { cache: "no-store" }).then((r) => r.json());
+    renderService();
+  } catch (e) {
+    $("svc-sub").textContent = "cannot reach the server right now";
+  }
+}
+
+function renderService() {
+  const v = svcInfo || {};
+  const sup = v.supervisor || { kind: "none", managed: false, note: "" };
+  const listen = v.listen || {};
+  $("svc-line").textContent = "pid " + (v.pid || "—") + " · pxeboot " + (v.version || "—");
+  $("svc-meta").textContent = " · up " + fmtDur((v.uptime_seconds || 0) * 1000) +
+    " · " + (v.goos || "?") + "/" + (v.goarch || "?") +
+    " · " + (sup.managed ? "supervised by " + sup.kind : "not supervised");
+  $("svc-sub").textContent = "http " + (listen.http || "—") + " · tftp " + (listen.tftp || "—") + " · dhcp " + (listen.dhcp || "—");
+  $("svc-pill-text").textContent = "running";
+  $("svc-note").className = "svc-note" + (sup.managed ? " warn" : "");
+  $("svc-note").textContent = sup.note;
+  const on = v.controllable !== false;
+  $("svc-restart").disabled = !on;
+  $("svc-stop").disabled = !on;
+  if (!on) {
+    $("svc-note").className = "svc-note warn";
+    $("svc-note").textContent = "This process was started in a way that does not listen for console commands.";
+  }
+}
+
+function armStop() {
+  if (svcArmed === "stop") { actService("stop"); return; }
+  svcArmed = "stop";
+  $("svc-stop").classList.add("armed");
+  $("svc-stop").textContent = "Stop · click again";
+  svcTimer = setTimeout(disarm, 4000);
+}
+function disarm() {
+  clearTimeout(svcTimer);
+  svcArmed = null;
+  $("svc-stop").classList.remove("armed");
+  $("svc-stop").textContent = "Stop";
+}
+
+async function actService(action) {
+  disarm();
+  $("svc-restart").disabled = true;
+  $("svc-stop").disabled = true;
+  try {
+    await fetch("/api/service/" + action, { method: "POST" }).then((r) => r.json());
+  } catch (e) { /* the socket may die mid-answer; the blanket below explains */ }
+  showBlanket(action === "stop" ? "stop" : "restart");
+  waitBack(action);
+}
+
+function showBlanket(mode) {
+  $("blanket").hidden = false;
+  if (mode === "stop") {
+    $("bk-ring").style.display = "none";
+    $("bk-title").textContent = "pxeboot is stopping";
+    $("bk-body").textContent = "The listener closes now. Every in-flight boot transfer ends with it.";
+  } else {
+    $("bk-ring").style.display = "block";
+    $("bk-title").textContent = "Restarting pxeboot…";
+    $("bk-body").textContent = "A fresh copy is starting with the same arguments. In-flight boot transfers drop; the console reloads when it is back.";
+  }
+}
+
+async function waitBack(action) {
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 600));
+    try {
+      const r = await fetch("/api/service", { cache: "no-store" });
+      if (r.ok) { location.reload(); return; }
+    } catch (e) { /* still down, keep waiting */ }
+  }
+  $("bk-ring").style.display = "none";
+  $("bk-title").textContent = action === "stop" ? "pxeboot is stopped" : "the server did not come back";
+  $("bk-body").textContent = action === "stop"
+    ? "Nothing is listening on the console port. Start it again with the command below."
+    : "Nothing answered after 24s. Check the process log, then start it again.";
+  const cmd = (svcInfo && svcInfo.command) || "pxeboot serve";
+  $("bk-cmd").hidden = false;
+  $("bk-cmd-text").textContent = cmd;
+  $("bk-copy").onclick = () => copyText(cmd, $("bk-copy"));
+}
+
+function copyText(text, btn) {
+  const done = () => { const old = btn.textContent; btn.textContent = "copied"; setTimeout(() => { btn.textContent = old; }, 1200); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => fallback());
+  } else { fallback(); }
+  function fallback() {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); done(); } catch (e) { /* leave the text selectable */ }
+    document.body.removeChild(ta);
+  }
+}
+
+/* ---------- setup guide ---------- */
+function renderSetup() {
+  const st = statusData || {};
+  const dhcp = st.dhcp || {}, tftp = st.tftp || {};
+  const items = [
+    ["HTTP / menu", st.server_url || "—"],
+    ["TFTP", ":" + (tftp.port || "69")],
+    ["ProxyDHCP", (dhcp.mode || "off") + " · port " + (dhcp.port || 67)],
+    ["Interface", st.interface || "auto-detect"],
+    ["Bootloaders", ((st.bootloaders && st.bootloaders.files) || []).length + " iPXE binaries"],
+  ];
+  $("setup-endpoints").innerHTML = items.map(([k, v]) =>
+    '<div class="kv-item"><div class="kv-k">' + esc(k) + '</div><div class="kv-v">' + esc(v) + "</div></div>").join("");
+
+  const plat = (navigator.platform || "").toLowerCase();
+  const here = plat.includes("mac") ? "mac" : plat.includes("win") ? "win" : "linux";
+  const cards = [
+    { id: "linux", tag: "linux", title: "systemd", note: "Root needed for ports 67 / 69.",
+      cmd: "sudo cp bin/pxeboot /usr/local/bin/ && sudo cp deploy/systemd/pxeboot.service /etc/systemd/system/ && sudo systemctl enable --now pxeboot" },
+    { id: "mac", tag: "macos", title: "launchd", note: "Only wired USB / Thunderbolt adapters see PXE broadcasts.",
+      cmd: "sudo cp deploy/launchd/com.pxeboot.server.plist /Library/LaunchDaemons/ && sudo launchctl load -w /Library/LaunchDaemons/com.pxeboot.server.plist" },
+    { id: "win", tag: "windows", title: "binary + service", note: "Run as Administrator; allow 67 / 69 / 8080 through the firewall.",
+      cmd: "pxeboot.exe serve --http :8080 --tftp-port 69 --dhcp-mode proxy" },
+    { id: "docker", tag: "docker", title: "compose", note: "Linux only: bridge networking cannot carry DHCP broadcasts, so host mode is required.",
+      cmd: "docker compose up -d --build" },
+    { id: "dev", tag: "any", title: "no root, just the console", note: "Menu only: point your router's PXE option at this box, or use iPXE manually.",
+      cmd: "./bin/pxeboot serve --http :8099 --tftp-port 1069 --dhcp-mode off" },
+  ];
+  $("setup-deploy").innerHTML = cards.map((c) =>
+    '<div class="dep' + (c.id === here ? " here" : "") + '"><div class="d-h">' + esc(c.title) +
+    (c.id === here ? ' <span class="d-tag">this machine</span>' : "") + "</div>" +
+    '<div class="d-p">' + esc(c.note) + "</div>" +
+    '<div class="cmdline"><span>' + esc(c.cmd) + '</span><button class="cp" data-cmd="' + esc(c.cmd) + '">copy</button></div></div>'
+  ).join("");
+  $("setup-deploy").querySelectorAll(".cp").forEach((b) => b.addEventListener("click", () => copyText(b.dataset.cmd, b)));
+}
+
+$("svc-restart").addEventListener("click", () => actService("restart"));
+$("svc-stop").addEventListener("click", armStop);
+
+$("sess-filter").addEventListener("input", (ev) => { sessFilter = ev.target.value.trim().toLowerCase(); loadSessions(); });
+$("sess-csv").addEventListener("click", exportSessions);
+$("sessions-full").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-pin]");
+  if (b) openPin(b.dataset.pin);
+});
+
+/* ---------- one-shot boots ---------- */
+let pinMac = null;
+
+async function loadQueue() {
+  try {
+    const d = await fetch("/api/hosts").then((r) => r.json());
+    hostsData = d.items || [];
+  } catch (e) { hostsData = []; }
+  const body = $("queue-body");
+  if (!body) return;
+  body.innerHTML = hostsData.length ? hostsData.map((h) => `
+    <div class="qrow">
+      <span class="q-mac">${esc(h.mac)}</span>
+      <span class="q-slug">${esc(h.slug)}</span>
+      <span class="q-when">${esc(new Date(h.set_at).toLocaleString())}${h.expires_at ? " · expires " + esc(new Date(h.expires_at).toLocaleTimeString()) : ""}</span>
+      <button class="mini" data-unpin="${esc(h.mac)}">remove</button>
+    </div>`).join("") : '<div class="empty" style="padding:14px 18px">nothing queued · pin a session from Sessions</div>';
+  body.querySelectorAll("[data-unpin]").forEach((b) => b.addEventListener("click", async () => {
+    await fetch("/api/hosts/" + encodeURIComponent(b.dataset.unpin), { method: "DELETE" });
+    await loadQueue(); await loadSessions(); loadAudit();
+  }));
+  loadSessions();
+}
+
+function openPin(mac) {
+  pinMac = mac;
+  $("pin-sub").textContent = "client " + mac + " · the pin burns out after it boots";
+  $("pin-entry").value = "";
+  $("pin-note").value = "";
+  $("pin-error").textContent = "";
+  $("pin-entries").innerHTML = (entries || []).filter((e) => e.enabled !== false)
+    .map((e) => '<option value="' + esc(e.slug) + '">' + esc(e.name) + "</option>").join("");
+  $("pin-modal").hidden = false;
+  setTimeout(() => $("pin-entry").focus(), 30);
+}
+
+async function savePin() {
+  const slug = ($("pin-entry").value || "").trim();
+  if (!slug) { $("pin-error").textContent = "pick an entry slug"; return; }
+  const body = { mac: pinMac, slug, note: ($("pin-note").value || "").trim(), ttl_seconds: Number($("pin-ttl").value) * 60 };
+  const res = await fetch("/api/hosts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: "failed" }));
+    $("pin-error").textContent = err.error || "failed";
+    return;
+  }
+  $("pin-modal").hidden = true;
+  await loadQueue(); loadAudit();
+}
+
+/* ---------- maintenance + audit ---------- */
+let maintOn = false;
+
+async function loadMaint() {
+  const d = await fetch("/api/maintenance").then((r) => r.json()).catch(() => ({ on: false }));
+  showMaint(!!d.on);
+}
+function showMaint(on) {
+  maintOn = on;
+  const sw = $("maint-switch");
+  sw.classList.toggle("on", on);
+  sw.setAttribute("aria-checked", on ? "true" : "false");
+  $("maint-label").textContent = on ? "Maintenance mode is on — clients fall back to local disk" : "Maintenance mode is off";
+}
+async function toggleMaint() {
+  const res = await fetch("/api/maintenance", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: !maintOn }) });
+  if (res.ok) { const d = await res.json(); showMaint(!!d.on); loadAudit(); }
+}
+
+async function loadAudit() {
+  const d = await fetch("/api/audit?limit=40").then((r) => r.json()).catch(() => ({ entries: [] }));
+  const body = $("audit-body");
+  if (!body) return;
+  const rows = d.entries || [];
+  body.innerHTML = rows.length ? rows.slice().reverse().map((a) => `
+    <div class="auditrow">
+      <time>${esc(new Date(a.time).toLocaleTimeString([], { hour12: false }))}</time>
+      <span class="a-act">${esc(a.action)}</span>
+      <span class="a-tgt">${esc(a.target || a.note || "—")}</span>
+      <span class="a-rem">${esc(a.remote || a.actor || "")}</span>
+    </div>`).join("") : '<div class="empty" style="padding:14px 18px">no console actions yet</div>';
+}
+
+function progressCommand() {
+  const origin = location.origin;
+  return `pwsh -NoLogo -Command "Invoke-RestMethod -Method Post -Uri '${origin}/api/progress' -ContentType 'application/json' -Body (@{mac=\$env:PXE_MAC;stage='imaging';percent=40;detail='applying image'} | ConvertTo-Json)"`;
+}
+
+$("maint-switch").addEventListener("click", toggleMaint);
+$("queue-refresh").addEventListener("click", loadQueue);
+$("pin-close").addEventListener("click", () => { $("pin-modal").hidden = true; });
+$("pin-cancel").addEventListener("click", () => { $("pin-modal").hidden = true; });
+$("pin-save").addEventListener("click", savePin);
+$("pin-entry").addEventListener("keydown", (ev) => { if (ev.key === "Enter") savePin(); });
+$("progress-copy").addEventListener("click", () => copyText(progressCommand(), $("progress-copy")));
+
+$("lib-filter").addEventListener("input", () => { if (currentView() === "library") renderLibrary(); });
+$("lib-body").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-script]");
+  if (b) openScript(b.dataset.script);
+});
+
+async function openScript(slug) {
+  $("script-title").textContent = slug;
+  $("script-sub").textContent = "loading…";
+  $("script-body").textContent = "";
+  $("script-modal").hidden = false;
+  try {
+    const txt = await fetch("/api/entry/" + encodeURIComponent(slug) + "/script").then((r) => r.text());
+    $("script-body").textContent = txt;
+    $("script-sub").textContent = "exactly what /boot/entry/" + slug + " returns";
+  } catch (e) {
+    $("script-sub").textContent = "could not load the script";
+  }
+}
+$("script-close").addEventListener("click", () => { $("script-modal").hidden = true; });
+
+/* ---------- windows install media ---------- */
+let winItems = {}, winOpen = null, winPoll = null, winFileObj = null;
+
+function fmtBytes(n) {
+  if (!n) return "0 B";
+  const u = ["B", "KB", "MB", "GB"];
+  let i = 0, v = n;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return (i === 0 ? v : v.toFixed(v < 10 ? 1 : 0)) + " " + u[i];
+}
+
+async function loadWindows() {
+  try {
+    const d = await fetch("/api/windows").then((r) => r.json());
+    winItems = {};
+    (d.items || []).forEach((it) => { winItems[it.slug] = it; });
+    renderLibrary();
+    if (winOpen) renderWinSheet();
+  } catch (e) { /* the sheet just stays in its last state */ }
+}
+
+function mediaState(slug) {
+  const m = winItems[slug];
+  if (!m) return "";
+  return m.ready
+    ? '<span class="media ok">media ready</span>'
+    : '<span class="media miss">media missing</span>';
+}
+
+function openWin(slug) {
+  winOpen = slug; winFileObj = null; winPoll && clearInterval(winPoll); winPoll = null;
+  $("win-modal").hidden = false;
+  $("win-file").value = "";
+  $("win-picked").textContent = "no file selected";
+  $("win-prog").hidden = true;
+  $("win-prog").firstElementChild.style.width = "0%";
+  $("win-upload").disabled = true;
+  tabTo("upload");
+  renderWinSheet();
+  if (!winItems[slug]) loadWindows();
+}
+
+function closeWin() {
+  $("win-modal").hidden = true;
+  winOpen = null;
+  if (winPoll) { clearInterval(winPoll); winPoll = null; }
+}
+
+function tabTo(name) {
+  document.querySelectorAll("#win-modal .tab").forEach((t) => t.classList.toggle("on", t.dataset.tab === name));
+  $("pane-upload").hidden = name !== "upload";
+  $("pane-online").hidden = name !== "online";
+}
+
+function renderWinSheet() {
+  const m = winItems[winOpen];
+  if (!m) { $("win-title").textContent = winOpen || "Windows media"; return; }
+  const total = Object.values(m.files || {}).reduce((a, b) => a + b, 0);
+  $("win-title").textContent = m.name;
+  const job = m.job ? " · " + m.job : "";
+  $("win-sub").textContent = (m.ready ? "media ready · " + fmtBytes(total) : "media missing · " + (m.missing || []).join(", ")) + job + (m.job_error ? " — " + m.job_error : "");
+
+  const keys = ["bootmgr", "bcd", "boot.sdi", "boot.wim"];
+  $("win-checks").innerHTML = keys.map((k) => {
+    const sz = m.files ? m.files[k] : 0;
+    return '<div class="check ' + (sz ? "ok" : "miss") + '"><span class="n">' + k + "</span><span>" + (sz ? fmtBytes(sz) : "missing") + "</span></div>";
+  }).join("");
+
+  $("win-sources").innerHTML = (m.fetch || []).map((o) => {
+    let act;
+    if (o.status === "direct") act = '<button class="btn" data-fetch="' + esc(o.source) + '">download here</button>';
+    else if (o.status === "metadata") act = '<button class="btn" data-browse="' + esc(o.source) + '">browse entries</button>';
+    else act = '<a class="btn" href="' + esc(o.url) + '" target="_blank" rel="noopener">open source</a>';
+    return '<div class="srcopt"><div class="so-l"><span class="so-n">' + esc(o.label) +
+      ' <span class="cap ' + esc(o.status) + '">' + esc(o.status) + "</span></span>" +
+      '<span class="so-d">' + esc(o.note) + "</span></div>" + act + "</div>";
+  }).join("");
+
+  $("win-sources").querySelectorAll("[data-fetch]").forEach((b) => b.addEventListener("click", () => fetchWin(b.dataset.fetch)));
+  $("win-sources").querySelectorAll("[data-browse]").forEach((b) => b.addEventListener("click", () => {
+    const src = b.dataset.browse;
+    closeWin();
+    location.hash = "#images=" + encodeURIComponent(src);
+    setView("images");
+    openSource(src);
+  }));
+}
+
+function uploadWin() {
+  if (!winFileObj || !winOpen) return;
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/api/windows/upload?slug=" + encodeURIComponent(winOpen));
+  const bar = $("win-prog").firstElementChild;
+  $("win-prog").hidden = false;
+  $("win-upload").disabled = true;
+  $("win-sub").textContent = "uploading " + winFileObj.name + "…";
+  xhr.upload.onprogress = (e) => {
+    if (e.lengthComputable) bar.style.width = ((e.loaded / e.total) * 100).toFixed(1) + "%";
+  };
+  xhr.onload = () => {
+    if (Math.floor(xhr.status / 100) !== 2) {
+      $("win-sub").textContent = "upload failed: " + (xhr.responseText || xhr.status);
+      $("win-upload").disabled = false;
+      return;
+    }
+    bar.style.width = "100%";
+    $("win-sub").textContent = "upload done · slicing the ISO…";
+    pollWin();
+  };
+  xhr.onerror = () => { $("win-sub").textContent = "upload failed: network error"; $("win-upload").disabled = false; };
+  const fd = new FormData();
+  fd.append("file", winFileObj, winFileObj.name);
+  xhr.send(fd);
+}
+
+async function fetchWin(source) {
+  $("win-sub").textContent = "asking " + source + "…";
+  const d = await fetch("/api/windows/fetch", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ slug: winOpen, source }),
+  }).then((r) => r.json()).catch(() => ({ status: "failed", error: "network error" }));
+  if (d.status === "manual") { $("win-sub").textContent = "not automatable: " + d.reason; return; }
+  if (d.status === "failed") { $("win-sub").textContent = "failed: " + (d.error || "?"); return; }
+  $("win-sub").textContent = "downloading · import follows";
+  pollWin();
+}
+
+function pollWin() {
+  if (winPoll) clearInterval(winPoll);
+  winPoll = setInterval(async () => {
+    await loadWindows();
+    const m = winItems[winOpen] || {};
+    if (m.job === "ready") { clearInterval(winPoll); winPoll = null; await loadEntries(); }
+    else if (m.job === "failed") { clearInterval(winPoll); winPoll = null; }
+  }, 3000);
+}
+
+$("win-close").addEventListener("click", closeWin);
+$("win-modal").addEventListener("click", (e) => { if (e.target === $("win-modal")) closeWin(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("win-modal").hidden) closeWin(); });
+document.querySelectorAll("#win-modal .tab").forEach((t) => t.addEventListener("click", () => tabTo(t.dataset.tab)));
+$("win-pick").addEventListener("click", () => $("win-file").click());
+$("win-file").addEventListener("change", () => {
+  const f = $("win-file").files[0];
+  winFileObj = f || null;
+  $("win-picked").textContent = f ? f.name + " · " + fmtBytes(f.size) : "no file selected";
+  $("win-upload").disabled = !f;
+});
+$("win-upload").addEventListener("click", uploadWin);
+
+document.getElementById("lib-body").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-media]");
+  if (btn) openWin(btn.dataset.media);
+});
+
+/* ---------- boot ---------- */
+$("theme").addEventListener("click", () => {
+  const root = document.documentElement;
+  root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+});
+$("lib-refresh").addEventListener("click", refreshCatalog);
+$("src-refresh").addEventListener("click", () => loadSources(true));
+$("cand-back").addEventListener("click", () => {
+  selSrc = null; cands = []; $("cand-panel").hidden = true;
+  renderSrcRows(srcState || { sources: [] });
+});
+
+setView(currentView());
+const pendingSource = hashTarget().arg;
+loadStatus();
+loadEntries();
+loadWindows();
+if (location.hash === "#setup" || location.hash === "#ops") loadService();
+loadSources(false).then(() => {
+  if (pendingSource && !selSrc) { openSource(pendingSource); return; }
+  if (selSrc && srcState) {
+    renderSrcRows(srcState);
+    const row = (srcState.sources || []).find((r) => r.id === selSrc);
+    if (row) $("cand-title").textContent = row.label || selSrc;
+  }
+});
+loadSessions();
+setInterval(tick, 1000);
+setInterval(() => { loadStatus(); loadSessions(); }, 5000);
+
+const es = new EventSource("/api/events");
+es.onmessage = (m) => { try { addEvent(JSON.parse(m.data)); } catch (e) {} };
+</script>
+  <div class="blanket" id="blanket" hidden>
+    <div class="bk-card">
+      <div class="bk-ring" id="bk-ring"></div>
+      <b id="bk-title">Restarting pxeboot…</b>
+      <p id="bk-body">The process is handing over to a fresh copy. This page reconnects on its own.</p>
+      <div class="cmdline" id="bk-cmd" hidden><span id="bk-cmd-text"></span><button class="cp" id="bk-copy">copy</button></div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,88 @@
+# Pxeboot — minimal configuration
+# Every key is optional; omitted keys fall back to built-in defaults.
+
+title: Pxeboot
+
+# Where the console and the menu are served.
+http_addr: ":8080"
+
+# URL that PXE clients should use. Leave empty to auto-detect from the
+# interface address, e.g. http://192.168.1.20:8080
+public_url: ""
+
+# proxy: answer PXEClient broadcasts without handing out addresses (default)
+# off:   no DHCP at all, clients must be pointed at the menu manually
+dhcp_mode: proxy
+dhcp_port: 67
+
+tftp_port: 69
+
+# true: hand UEFI clients shimx64.efi (signed) which chains ipxe-sb.efi,
+#       so Secure Boot machines can boot without flipping the firmware switch.
+# false: hand the unsigned ipxe.efi (fastest, but needs Secure Boot disabled).
+secure_boot: false
+
+# Empty means "first active IPv4 interface".
+interface: ""
+server_ip: ""
+
+data_dir: data
+assets_dir: assets
+
+# Menu timeout in seconds, and the entry booted when the timer expires.
+# Leave default_entry empty to use the first (newest LTS) catalog entry.
+menu_timeout: 10
+default_entry: ""
+
+# Catalog discovery: how many releases per distro land in the menu, how often
+# to re-probe the mirrors, and whether to skip the network entirely.
+catalog_versions: 3
+catalog_refresh: 6h
+catalog_offline: false
+
+# Also merge the ISO index published at os.404x.io: distros and rescue tools
+# without a netboot tree (Arch, Mint, Manjaro, Proxmox, ShredOS, ...) become
+# sanboot entries that stream straight from the mirror.
+iso_catalog: true
+
+# Mirror to prefer when the index lists several (official, tuna, ustc, aliyun).
+# Unknown or unhealthy mirrors fall back to the next one automatically.
+iso_mirror: official
+
+iso_index_url: "https://os.404x.io/data/iso.json"
+
+# Image origins, tried in order per platform. A failing source falls through to
+# the next one. `pxeboot source set` and the console write data/sources.json,
+# which takes precedence over this block.
+image_sources:
+  linux:   [official, os-index]            # distro netboot first, whole ISOs second
+  windows: [os-index, massgrave, uupdump]  # index, then browsable catalogue, then UUP
+
+# Entries defined here are merged over the built-in catalogue by slug,
+# so you can override a built-in item or add your own.
+entries: []
+#  - slug: debian-netinst-local
+#    name: Debian 12 (local mirror)
+#    description: Air-gapped installer served from assets/
+#    category: Linux
+#    os_family: linux
+#    boot_type: kernel
+#    arch: x64
+#    kernel: /assets/debian/linux
+#    initrd: ["/assets/debian/initrd.gz"]
+#    cmdline: ""
+#    auto_boot: false
+#    sort: 25
+
+# --- console access ---------------------------------------------------------
+# Off by default: anything on the LAN can open the console, including the
+# Stop button. Turn it on when the console is reachable from more than your
+# own desk, and put TLS in front when it leaves the building.
+auth:
+  enabled: false
+  username: admin
+  password: ""
+
+# Boot into maintenance: clients are told to fall back to their next device
+# instead of receiving the menu.
+maintenance: false

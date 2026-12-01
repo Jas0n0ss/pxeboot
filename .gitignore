@@ -1,0 +1,8 @@
+/bin/
+/.archify/
+/data/*
+!/data/.gitkeep
+/assets/*
+!/assets/.gitkeep
+*.local.yaml
+.DS_Store

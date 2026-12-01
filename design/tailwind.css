@@ -1,0 +1,151 @@
+/* ==========================================================================
+   Pxeboot — Tailwind CSS v4 theme bridge
+   Import this once in the app entry, after tokens.css.
+   All utilities read semantic tokens, so [data-theme] switches for free.
+   ========================================================================== */
+
+@import "tailwindcss";
+@import "./tokens.css";
+
+@theme inline {
+  /* Colors — semantic */
+  --color-bg: var(--bb-bg);
+  --color-surface: var(--bb-surface);
+  --color-surface-raised: var(--bb-surface-raised);
+  --color-surface-hover: var(--bb-surface-hover);
+  --color-border: var(--bb-border);
+  --color-border-strong: var(--bb-border-strong);
+  --color-fg: var(--bb-fg);
+  --color-fg-muted: var(--bb-fg-muted);
+  --color-fg-subtle: var(--bb-fg-subtle);
+  --color-primary: var(--bb-primary);
+  --color-primary-hover: var(--bb-primary-hover);
+  --color-primary-fg: var(--bb-primary-fg);
+  --color-accent: var(--bb-accent);
+  --color-success: var(--bb-success);
+  --color-warning: var(--bb-warning);
+  --color-danger: var(--bb-danger);
+  --color-info: var(--bb-info);
+  --color-ring: var(--bb-ring);
+
+  /* Typography */
+  --font-sans: var(--bb-font-sans);
+  --font-mono: var(--bb-font-mono);
+  --text-2xs: var(--bb-text-2xs);
+  --text-2xs--line-height: var(--bb-leading-2xs);
+  --text-xs: var(--bb-text-xs);
+  --text-xs--line-height: var(--bb-leading-xs);
+  --text-sm: var(--bb-text-sm);
+  --text-sm--line-height: var(--bb-leading-sm);
+  --text-base: var(--bb-text-base);
+  --text-base--line-height: var(--bb-leading-base);
+  --text-md: var(--bb-text-md);
+  --text-md--line-height: var(--bb-leading-md);
+  --text-lg: var(--bb-text-lg);
+  --text-lg--line-height: var(--bb-leading-lg);
+  --text-xl: var(--bb-text-xl);
+  --text-xl--line-height: var(--bb-leading-xl);
+  --text-2xl: var(--bb-text-2xl);
+  --text-2xl--line-height: var(--bb-leading-2xl);
+  --text-3xl: var(--bb-text-3xl);
+  --text-3xl--line-height: var(--bb-leading-3xl);
+  --text-4xl: var(--bb-text-4xl);
+  --text-4xl--line-height: var(--bb-leading-4xl);
+
+  /* Radius */
+  --radius-xs: var(--bb-radius-xs);
+  --radius-sm: var(--bb-radius-sm);
+  --radius-md: var(--bb-radius-md);
+  --radius-lg: var(--bb-radius-lg);
+  --radius-xl: var(--bb-radius-xl);
+  --radius-pill: var(--bb-radius-pill);
+
+  /* Elevation */
+  --shadow-sm: var(--bb-shadow-sm);
+  --shadow-md: var(--bb-shadow-md);
+  --shadow-lg: var(--bb-shadow-lg);
+  --shadow-glow: var(--bb-shadow-glow);
+
+  /* Motion */
+  --ease-standard: var(--bb-ease-standard);
+  --ease-enter: var(--bb-ease-enter);
+  --duration-fast: var(--bb-duration-fast);
+  --duration-base: var(--bb-duration-base);
+  --duration-slow: var(--bb-duration-slow);
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background-color: var(--bb-bg);
+    color: var(--bb-fg);
+    font-family: var(--bb-font-sans);
+    font-size: var(--bb-text-base);
+    line-height: var(--bb-leading-base);
+  }
+
+  /* Ambient grid + top-left glow: the only allowed page-level decoration */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(var(--bb-bg-grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--bb-bg-grid) 1px, transparent 1px);
+    background-size: 24px 24px;
+    mask-image: radial-gradient(80% 60% at 20% 0%, #000 0%, transparent 70%);
+  }
+
+  *,
+  *::before,
+  *::after {
+    border-color: var(--bb-border);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--bb-ring);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--bb-primary);
+    color: var(--bb-primary-fg);
+  }
+
+  /* Numerals, MAC addresses, ports always use tabular figures */
+  .tabular {
+    font-family: var(--bb-font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+}
+
+/* Glass card — the default container */
+@utility glass {
+  background-color: var(--bb-card-bg);
+  border: 1px solid var(--bb-card-border);
+  border-radius: var(--bb-card-radius);
+  box-shadow: var(--bb-shadow-hairline), var(--bb-card-shadow);
+  backdrop-filter: blur(var(--bb-card-blur));
+  -webkit-backdrop-filter: blur(var(--bb-card-blur));
+}
+
+/* Active / selected state: the only place glow is allowed */
+@utility is-active {
+  border-color: var(--bb-card-border-active);
+  box-shadow: var(--bb-shadow-hairline), var(--bb-shadow-glow);
+}
+
+/* Status dot */
+@utility dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--bb-radius-pill);
+  flex-shrink: 0;
+}

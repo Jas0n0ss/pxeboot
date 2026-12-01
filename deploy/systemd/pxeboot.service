@@ -1,0 +1,21 @@
+[Unit]
+Description=Pxeboot PXE server
+Documentation=https://github.com/hubo/pxeboot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/pxeboot serve --config /etc/pxeboot/pxeboot.yaml
+Restart=on-failure
+RestartSec=3
+# Binding 67/69 without running the whole process as root.
+AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_RAW
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/pxeboot /etc/pxeboot
+WorkingDirectory=/var/lib/pxeboot
+
+[Install]
+WantedBy=multi-user.target

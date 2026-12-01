@@ -1,0 +1,10 @@
+bin/
+dist/
+data/
+assets/*
+!assets/.gitkeep
+docs/ui/
+.archify/
+.git/
+*.local.yaml
+*.log

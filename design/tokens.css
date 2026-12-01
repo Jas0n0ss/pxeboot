@@ -1,0 +1,255 @@
+/* ==========================================================================
+   Pxeboot Design Tokens
+   Three layers: primitive → semantic → component
+   Prefix: --bb-  (kept out of Tailwind's namespace)
+   ========================================================================== */
+
+/* ------------------------------------------
+   1. PRIMITIVE — raw values, never used in components directly
+   ------------------------------------------ */
+:root {
+  /* Gray */
+  --bb-gray-50: #f7f8fa;
+  --bb-gray-100: #e5e7eb;
+  --bb-gray-200: #c7cbd1;
+  --bb-gray-300: #9aa3ad;
+  --bb-gray-400: #6b7480;
+  --bb-gray-500: #4b5563;
+  --bb-gray-600: #2a2f38;
+  --bb-gray-700: #1e2229;
+  --bb-gray-800: #16191f;
+  --bb-gray-900: #111317;
+  --bb-gray-950: #0a0b0d;
+
+  /* Cyan — primary */
+  --bb-cyan-50: #ecfeff;
+  --bb-cyan-300: #67e8f9;
+  --bb-cyan-400: #22d3ee;
+  --bb-cyan-500: #06b6d4;
+  --bb-cyan-600: #0891b2;
+  --bb-cyan-700: #0e7490;
+
+  /* Violet — accent */
+  --bb-violet-300: #c4b5fd;
+  --bb-violet-400: #a78bfa;
+  --bb-violet-500: #8b5cf6;
+
+  /* Status */
+  --bb-emerald-400: #34d399;
+  --bb-emerald-500: #10b981;
+  --bb-emerald-600: #059669;
+  --bb-amber-400: #fbbf24;
+  --bb-amber-500: #f59e0b;
+  --bb-rose-400: #f87171;
+  --bb-rose-500: #ef4444;
+  --bb-orange-500: #f97316;
+  --bb-orange-600: #e95420;
+
+  --bb-white: #ffffff;
+  --bb-black: #000000;
+
+  /* Space — 4px base */
+  --bb-space-0: 0px;
+  --bb-space-1: 4px;
+  --bb-space-2: 8px;
+  --bb-space-3: 12px;
+  --bb-space-4: 16px;
+  --bb-space-5: 20px;
+  --bb-space-6: 24px;
+  --bb-space-8: 32px;
+  --bb-space-10: 40px;
+  --bb-space-12: 48px;
+  --bb-space-16: 64px;
+  --bb-space-20: 80px;
+
+  /* Radius */
+  --bb-radius-xs: 6px;
+  --bb-radius-sm: 8px;
+  --bb-radius-md: 10px;
+  --bb-radius-lg: 12px;
+  --bb-radius-xl: 16px;
+  --bb-radius-pill: 999px;
+
+  /* Type */
+  --bb-font-sans: "Geist", "Inter", -apple-system, BlinkMacSystemFont,
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --bb-font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace,
+    "Menlo", "Consolas", monospace;
+
+  --bb-text-2xs: 11px;
+  --bb-text-xs: 12px;
+  --bb-text-sm: 13px;
+  --bb-text-base: 14px;
+  --bb-text-md: 16px;
+  --bb-text-lg: 18px;
+  --bb-text-xl: 22px;
+  --bb-text-2xl: 28px;
+  --bb-text-3xl: 34px;
+  --bb-text-4xl: 44px;
+
+  --bb-leading-2xs: 16px;
+  --bb-leading-xs: 18px;
+  --bb-leading-sm: 20px;
+  --bb-leading-base: 22px;
+  --bb-leading-md: 24px;
+  --bb-leading-lg: 26px;
+  --bb-leading-xl: 30px;
+  --bb-leading-2xl: 34px;
+  --bb-leading-3xl: 40px;
+  --bb-leading-4xl: 48px;
+
+  --bb-weight-regular: 400;
+  --bb-weight-medium: 500;
+  --bb-weight-semibold: 600;
+  --bb-weight-bold: 700;
+
+  /* Motion */
+  --bb-duration-fast: 120ms;
+  --bb-duration-base: 180ms;
+  --bb-duration-slow: 260ms;
+  --bb-ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --bb-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Elevation */
+  --bb-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+  --bb-shadow-md: 0 8px 24px rgb(0 0 0 / 0.35);
+  --bb-shadow-lg: 0 24px 60px rgb(0 0 0 / 0.45);
+  --bb-shadow-glow: 0 0 0 1px rgb(34 211 238 / 0.25), 0 0 32px rgb(34 211 238 / 0.12);
+  --bb-shadow-hairline: inset 0 1px 0 rgb(255 255 255 / 0.04);
+}
+
+/* ------------------------------------------
+   2. SEMANTIC — purpose aliases. Dark is the default theme.
+   ------------------------------------------ */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bb-bg: var(--bb-gray-950);
+  --bb-bg-grid: rgb(255 255 255 / 0.025);
+  --bb-surface: var(--bb-gray-900);
+  --bb-surface-raised: var(--bb-gray-800);
+  --bb-surface-hover: var(--bb-gray-700);
+
+  --bb-border: rgb(255 255 255 / 0.07);
+  --bb-border-strong: rgb(255 255 255 / 0.12);
+
+  --bb-fg: #e8eaed;
+  --bb-fg-muted: var(--bb-gray-300);
+  --bb-fg-subtle: var(--bb-gray-400);
+
+  --bb-primary: var(--bb-cyan-400);
+  --bb-primary-hover: var(--bb-cyan-300);
+  --bb-primary-fg: #042027;
+
+  --bb-accent: var(--bb-violet-400);
+  --bb-success: var(--bb-emerald-400);
+  --bb-warning: var(--bb-amber-400);
+  --bb-danger: var(--bb-rose-400);
+  --bb-info: var(--bb-violet-400);
+
+  --bb-ring: rgb(34 211 238 / 0.5);
+  --bb-overlay: rgb(5 6 8 / 0.72);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bb-bg: var(--bb-gray-50);
+  --bb-bg-grid: rgb(10 11 13 / 0.03);
+  --bb-surface: var(--bb-white);
+  --bb-surface-raised: #fbfcfd;
+  --bb-surface-hover: var(--bb-gray-100);
+
+  --bb-border: rgb(10 11 13 / 0.09);
+  --bb-border-strong: rgb(10 11 13 / 0.16);
+
+  --bb-fg: #0f1419;
+  --bb-fg-muted: #5a6472;
+  --bb-fg-subtle: #8a929c;
+
+  --bb-primary: var(--bb-cyan-600);
+  --bb-primary-hover: var(--bb-cyan-700);
+  --bb-primary-fg: var(--bb-white);
+
+  --bb-accent: var(--bb-violet-500);
+  --bb-success: var(--bb-emerald-600);
+  --bb-warning: var(--bb-amber-500);
+  --bb-danger: var(--bb-rose-500);
+  --bb-info: var(--bb-violet-500);
+
+  --bb-ring: rgb(8 145 178 / 0.45);
+  --bb-overlay: rgb(247 248 250 / 0.8);
+
+  --bb-shadow-sm: 0 1px 2px rgb(10 11 13 / 0.06);
+  --bb-shadow-md: 0 8px 24px rgb(10 11 13 / 0.08);
+  --bb-shadow-lg: 0 24px 60px rgb(10 11 13 / 0.12);
+  --bb-shadow-glow: 0 0 0 1px rgb(8 145 178 / 0.2), 0 0 24px rgb(8 145 178 / 0.1);
+}
+
+/* ------------------------------------------
+   3. COMPONENT — component-scoped, reference semantic only
+   ------------------------------------------ */
+:root {
+  /* Button */
+  --bb-button-bg: var(--bb-primary);
+  --bb-button-bg-hover: var(--bb-primary-hover);
+  --bb-button-bg-active: var(--bb-cyan-500);
+  --bb-button-fg: var(--bb-primary-fg);
+  --bb-button-ghost-bg-hover: rgb(255 255 255 / 0.06);
+  --bb-button-focus-ring: var(--bb-ring);
+  --bb-button-radius: var(--bb-radius-md);
+  --bb-button-height-sm: 32px;
+  --bb-button-height-md: 36px;
+  --bb-button-height-lg: 44px;
+  --bb-button-padding-x: var(--bb-space-3);
+
+  /* Input / Select */
+  --bb-input-bg: var(--bb-surface-raised);
+  --bb-input-fg: var(--bb-fg);
+  --bb-input-border: var(--bb-border);
+  --bb-input-border-focus: var(--bb-primary);
+  --bb-input-placeholder: var(--bb-fg-subtle);
+  --bb-input-height: 36px;
+  --bb-input-padding-x: var(--bb-space-3);
+  --bb-input-radius: var(--bb-radius-md);
+
+  /* Card */
+  --bb-card-bg: rgb(17 19 23 / 0.72);
+  --bb-card-border: var(--bb-border);
+  --bb-card-border-active: rgb(34 211 238 / 0.28);
+  --bb-card-radius: var(--bb-radius-xl);
+  --bb-card-padding: var(--bb-space-5);
+  --bb-card-shadow: var(--bb-shadow-md);
+  --bb-card-blur: 20px;
+
+  /* Table */
+  --bb-table-row-height: 52px;
+  --bb-table-header-height: 40px;
+  --bb-table-row-hover: rgb(255 255 255 / 0.04);
+  --bb-table-divider: rgb(255 255 255 / 0.06);
+
+  /* Badge */
+  --bb-badge-height: 20px;
+  --bb-badge-padding-x: var(--bb-space-2);
+  --bb-badge-radius: var(--bb-radius-xs);
+  --bb-badge-font-size: var(--bb-text-2xs);
+
+  /* Nav rail */
+  --bb-nav-width: 64px;
+  --bb-nav-item-active-bg: rgb(34 211 238 / 0.1);
+  --bb-nav-item-active-fg: var(--bb-primary);
+
+  /* Dialog */
+  --bb-dialog-bg: var(--bb-surface-raised);
+  --bb-dialog-radius: var(--bb-radius-xl);
+  --bb-dialog-shadow: var(--bb-shadow-lg);
+  --bb-dialog-overlay: var(--bb-overlay);
+
+  /* Charts (data viz) */
+  --bb-chart-1: var(--bb-cyan-400);
+  --bb-chart-2: var(--bb-violet-400);
+  --bb-chart-3: var(--bb-emerald-400);
+  --bb-chart-4: var(--bb-amber-400);
+  --bb-chart-5: var(--bb-rose-400);
+}

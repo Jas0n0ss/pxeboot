@@ -1,0 +1,21 @@
+# Pxeboot must run with host networking: DHCP broadcasts never cross the
+# Docker bridge. This works on Linux. Docker Desktop on macOS/Windows does not
+# provide host broadcast, so use the native binary there.
+services:
+  pxeboot:
+    build: .
+    image: ghcr.io/jas0n0ss/pxeboot:latest
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./configs:/config:ro
+      - ./assets:/data/assets
+      - ./data:/data/data
+    command:
+      - serve
+      - --config
+      - /config/pxeboot.yaml
+      - --assets
+      - /data/assets
+      - --data
+      - /data/data

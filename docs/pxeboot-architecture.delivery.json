@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "71cfe8f1-df6c-44fa-ab5e-dbdc0863151e",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/hubo/Desktop/pxe/.archify/architecture-pxeboot-20261201-193610/candidate.json",
+  "output": "/Users/hubo/Desktop/pxe/docs/pxeboot-architecture.html",
+  "specification": {
+    "sha256": "12b00fb4ca546b65ca0be08028a563e302e5ec62b72d71996d1e1e13bbd5e606",
+    "bytes": 6386
+  },
+  "artifact": {
+    "sha256": "a7343324f5103a3167e058f9225c6e4d6889b0030fe0cb59e0bf0f4f53546aa6",
+    "bytes": 962188
+  }
+}
