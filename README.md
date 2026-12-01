@@ -14,7 +14,7 @@
 
 > 控制台支持 **English / 中文** 实时切换（顶栏 EN / 中文，记住选择，也支持 `?lang=zh` 直达）。
 
-> 当前状态：M0 可运行版本。完整设计见 [DESIGN.md](DESIGN.md)，架构图见 [docs/pxeboot-architecture.html](docs/pxeboot-architecture.html)，视觉规范见 [docs/design-system.md](docs/design-system.md)。
+> 当前状态：M0 可运行版本。完整设计见 [DESIGN.md](DESIGN.md)，架构图见 [docs/pxeboot-architecture.html](docs/pxeboot-architecture.html)，视觉规范见 [docs/design-system.md](docs/design-system.md)，交给新 agent 继续开发的上下文见 [docs/PROJECT-PROMPT.md](docs/PROJECT-PROMPT.md)。
 
 ## 安装
 
